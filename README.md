@@ -369,11 +369,15 @@ A snoozed alarm is at the top of the panel, with the time when it rings again. I
 
 If you switch an alarm off, or change its name or description, a snooze that is already waiting stays as it was. It still rings, with the old text. To stop it, click **Cancel**. If you delete the alarm, its snooze goes too.
 
-**If several alarms ring**, no alarm is lost. The window shows the one that has waited longest, and tells you how many more are waiting. When you click **Stop** or **Snooze**, the next one appears. The buttons wait half a second before they react, so that a double-click does not stop the next alarm too. In the panel, each alarm has its own buttons. If there are more than three, the panel shows the first three.
+**If several alarms ring**, no alarm is lost. The window shows the one that has waited longest, and tells you how many more are waiting. When you click **Stop** or **Snooze**, the next one appears. In the panel, each alarm has its own buttons. If there are more than three, the panel shows the first three. After each click, the buttons wait half a second before they react again, so that a double-click does not stop the next alarm too.
 
 The sound plays once. If you want it to repeat until you react, turn on **Settings > General > Ring until I stop it**. This works only while LimitBell is running. You can then stop or snooze it in the alarm window, in the panel, or on the notification. On the notification, the button says only **Snooze**, without the time.
 
-**Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake.
+**Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake. If the time of an alarm comes while LimitBell is closed, LimitBell does not ring for it later.
+
+**If LimitBell closes before you click Stop**, the alarm rings again when you open LimitBell. A snoozed alarm is also kept.
+
+**If an alarm is more than one hour late**, for example after the Mac slept, it does not ring any more. The panel then shows it with the word **Missed** and its time, until you click **OK**.
 
 ### Change the menu bar, the sound, and the start
 
@@ -604,7 +608,7 @@ No. It sends no message to Claude or ChatGPT. It only asks for the numbers.
 The number can be up to 10 minutes old. Open the panel to ask again. Also check that the tool uses the same login. In Claude Code, type `/usage` to compare. For ChatGPT, look in **Settings > Usage**. That page can show how much is *left*, but LimitBell shows how much is *used*.
 
 **My alarm did not ring.**
-Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late.
+Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late. If it is later, the panel shows it as **Missed**.
 
 **My accounts and alarms are gone.**
 This can happen if LimitBell cannot read its saved settings, for example after you go back to an older version. It then starts with new settings, but it first keeps a copy of the old ones. The panel shows the message "LimitBell could not read your settings" until you click **OK**. Click **Show the copy** to see the copy in Finder. If you already clicked **OK**, open Finder, press Shift-Command-G, paste `~/Library/Application Support/LimitBell`, and press Return. Look for a file with the name `unreadable-settings` and a date. If there is no **Show the copy** button and no such file, the old settings are kept inside the app's preferences. LimitBell does not load the copy by itself. Your alarm names and times are in it, so do not delete it, and ask the person who gave you LimitBell for help.
@@ -620,7 +624,7 @@ LimitBell does not send them to anyone.
 - **It depends on other tools.** An update of Claude Code or Codex can stop the numbers until LimitBell is updated.
 - **Gemini is manual.** You set the times, and there is no percentage.
 - **Notifications may not work.** This version is not signed with an Apple developer account. In a test, macOS refused notifications for it. Alarms then open a LimitBell window, and ring only while the app is running. A proper signature probably fixes this, but that is not confirmed.
-- **A sleeping Mac does not ring.** If notifications are off and an alarm is more than one hour late, LimitBell skips it.
+- **A sleeping Mac does not ring.** If notifications are off and an alarm is more than one hour late, it does not ring. The panel shows it as **Missed**.
 - **macOS blocks a downloaded copy the first time.** See [Install from a zip file](#install-from-a-zip-file).
 - **There is no automatic update.** You replace the app yourself.
 - **The backup for Claude does not work for every plan.** See [the Claude status line](#optional-the-claude-status-line).
@@ -651,7 +655,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 46 tests in 10 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 51 tests in 10 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -687,7 +691,7 @@ Xcode finds new files in these folders by itself.
 | `Accounts.swift` | Providers, accounts and preferences, and accounts that share a folder |
 | `Usage.swift` | The two limits, usage numbers, merging of reports, and time formats |
 | `Alarms.swift` | Reset alarms, own alarms, times set by hand, and the alarm plan |
-| `ActiveAlarms.swift` | The alarms that ring now, the snoozed ones, and what Stop and Snooze do |
+| `ActiveAlarms.swift` | The alarms that ring now, the snoozed and missed ones, and what Stop and Snooze do |
 | `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
 | `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
 | `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
@@ -700,7 +704,7 @@ Xcode finds new files in these folders by itself.
 | `DurationField.swift` | The fields for days, hours and minutes |
 | `NotificationScheduler.swift` | Gives planned alarms to macOS |
 | `AlarmWindow.swift` | The window that replaces a notification |
-| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, and the alarm window |
+| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, and the buttons of ringing alarms |
 | **`LimitBellTests/`** | **The tests** |
 
 The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline).

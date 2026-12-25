@@ -259,6 +259,72 @@ func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
         #expect(a.plan == [alarm(0, at: 86400)])
     }
 
+    /// LimitBell can close while alarms ring. A one-time alarm is then already off, so only the saved lists know it.
+    @Test func ringingAlarmsRingAgainAfterARestart() throws {
+        var a = ActiveAlarms()
+        a.replan([alarm(0), alarm(1, at: 5)])
+        check(&a, at: 6)
+        a.snooze(alarm(1, at: 5), until: now + 606, now: now + 6)
+        a.miss(alarm(2, at: -9000))
+        let saved = try [a.ringing, a.snoozed, a.missed].map { try JSONDecoder().decode([PlannedAlarm].self, from: JSONEncoder().encode($0)) }
+        var b = ActiveAlarms(ringing: saved[0], snoozed: saved[1], missed: saved[2])
+        #expect(b.ringing.isEmpty)
+        check(&b, at: 60)
+        #expect(b.ringing == [alarm(0)] && b.snoozed.map(\.title) == ["Alarm 1"] && b.missed == [alarm(2, at: -9000)])
+        // It rings only once, and an answer is final.
+        check(&b, at: 65)
+        b.stop(alarm(0), now: now + 70)
+        check(&b, at: 75)
+        #expect(b.ringing.isEmpty)
+        b.dismissMissed(alarm(2, at: -9000))
+        #expect(b.missed.isEmpty)
+        b.miss(alarm(2))
+        b.keepOnly(owners: [owners[0]])
+        #expect(b.missed.isEmpty)
+    }
+
+    /// A reset alarm that rang before the restart must not ring twice when the tool reports the same reset again.
+    @Test func resetAlarmRingsOnceAfterARestart() {
+        var a = ActiveAlarms(ringing: [alarm(0, "reset")])
+        check(&a, at: 10, plan: [alarm(0, "reset", at: 20)])
+        a.stop(a.ringing[0], now: now + 11)
+        check(&a, at: 21, plan: [alarm(0, "reset", at: 20)])
+        #expect(a.ringing.isEmpty)
+    }
+
+    @Test(arguments: [("custom", "snooze.custom"), ("snooze.custom", "custom")]) func aRepeatingAlarmIsListedOnce(first: String, second: String) {
+        var a = ActiveAlarms()
+        a.ring(alarm(0, first))
+        a.ring(alarm(1))
+        a.ring(alarm(0, second, at: 86400))
+        #expect(a.ringing == [alarm(0, second, at: 86400), alarm(1)])
+        a.stop(a.ringing[0], now: now + 86401)
+        #expect(a.ringing == [alarm(1)])
+        // Its own alarm is never the same as the one of another owner.
+        a.ring(alarm(2, second))
+        #expect(a.ringing.count == 2)
+        a.miss(alarm(0, first)); a.miss(alarm(0, second, at: 86400))
+        #expect(a.missed == [alarm(0, second, at: 86400)])
+    }
+
+    /// After sleep, several alarms are due at the same check. The plan is not in the order of time.
+    @Test func theOneThatHasWaitedLongestComesFirst() {
+        var a = ActiveAlarms(snoozed: [alarm(2, "snooze.custom", at: 30)])
+        a.replan([alarm(0, at: 60), alarm(1, at: 10)])
+        check(&a, at: 100)
+        #expect(a.ringing.map(\.title) == ["Alarm 1", "Alarm 2", "Alarm 0"])
+    }
+
+    @Test func aFastSecondAnswerIsIgnored() {
+        var pause = AnswerPause()
+        #expect(pause.allowsAnswer(uptime: 0, isRepeatedKey: false))
+        #expect(!pause.allowsAnswer(uptime: 0, isRepeatedKey: true))
+        pause.begin(uptime: 100)
+        #expect(!pause.allowsAnswer(uptime: 100.4, isRepeatedKey: false))
+        #expect(pause.allowsAnswer(uptime: 100.6, isRepeatedKey: false))
+        #expect(!pause.allowsAnswer(uptime: 110, isRepeatedKey: true))
+    }
+
     @Test func textsForTheMenuBarAndTheWindow() {
         #expect(Format.waiting(1) == "1 more alarm is waiting" && Format.waiting(3) == "3 more alarms are waiting")
         #expect(Format.shortened("Weekly report") == "Weekly report")

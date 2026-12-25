@@ -99,8 +99,40 @@ enum InputCheck {
 
     /// Clicks a button of the alarm window like a mouse: Stop, or the lower one, Snooze.
     static func clickRight(in content: NSView, lower: Bool) {
-        guard let window = content.window else { return }
-        let point = NSPoint(x: content.bounds.maxX - 50, y: content.bounds.midY + (lower ? -14 : 14))
+        if let window = content.window { click(NSPoint(x: content.bounds.maxX - 50, y: content.bounds.midY + (lower ? -14 : 14)), in: window) }
+    }
+
+    /// Double-clicks and holds Return on the first of several ringing alarms. Each gesture must answer one alarm, and the next one must work again.
+    static func answerInPanel(_ panel: some View, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
+        let (host, window) = open(panel)
+        defer { window.orderOut(nil) }
+        func pause() { RunLoop.main.run(until: .now + 0.7) }
+        pause()
+        window.setContentSize(host.fittingSize)
+        pause()
+        var (ringing, snoozed) = alarms()
+        var steps = ["\(ringing.count) alarms"]
+        func expect(_ name: String, snoozes: Bool = false) {
+            if snoozes { snoozed.append(ringing[0]) }
+            ringing.removeFirst()
+            let isRight = alarms() == (ringing, snoozed)
+            steps.append("\(name) \(isRight ? "ok" : "WRONG (ringing \(alarms().ringing), snoozed \(alarms().snoozed))")")
+            (ringing, snoozed) = alarms()
+            pause()
+        }
+        func doubleClick(right: CGFloat) { for _ in 0..<2 { click(NSPoint(x: host.bounds.maxX - right, y: host.bounds.maxY - 36), in: window) } }
+        guard ringing.count == 6 else { return "answers in the panel: WRONG, \(ringing.count) alarms" }
+        doubleClick(right: 46); expect("double-click on Stop")
+        guard ringing.count > 1 else { return "answers in the panel: " + steps.joined(separator: ", ") }
+        doubleClick(right: 110); expect("double-click on Snooze", snoozes: true)
+        guard ringing.count > 1 else { return "answers in the panel: " + steps.joined(separator: ", ") }
+        press("\r", 36, repeats: 8, in: window); expect("held Return")
+        guard ringing.count > 1 else { return "answers in the panel: " + steps.joined(separator: ", ") }
+        press("\r", 36, in: window); expect("Return once more")
+        return "answers in the panel: " + steps.joined(separator: ", ")
+    }
+
+    private static func click(_ point: NSPoint, in window: NSWindow) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             window.sendEvent(event)
@@ -232,12 +264,14 @@ enum InputCheck {
         ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
-    private static func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) {
+    /// With `repeats`, the key is held down for a while.
+    private static func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], repeats: Int = 0, in window: NSWindow) {
+        for (i, type) in ([.keyDown] + Array(repeating: .keyDown, count: repeats) + [.keyUp] as [NSEvent.EventType]).enumerated() {
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: type == .keyDown && i > 0, keyCode: code) {
                 // Through the queue of this app, so that it is the current event, like a real key.
                 NSApp.postEvent(event, atStart: true)
                 if let event = NSApp.nextEvent(matching: [.keyDown, .keyUp], until: .now, inMode: .default, dequeue: true) { window.sendEvent(event) }
+                if repeats > 0 { RunLoop.main.run(until: .now + 0.12) }
             }
         }
     }

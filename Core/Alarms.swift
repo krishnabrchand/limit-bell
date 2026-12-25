@@ -89,9 +89,12 @@ struct PlannedAlarm: Codable, Equatable, Identifiable {
     /// Replaces a title that is only true at the first ring, such as "resets in 10m".
     var titleAfterSnooze: String?
 
+    /// The id without the mark of a snooze.
+    var baseID: String { id.hasPrefix("snooze.") ? String(id.dropFirst("snooze.".count)) : id }
+
     /// The same alarm, once more at another time. Snoozing it again replaces it.
     func snoozed(until date: Date) -> PlannedAlarm {
-        PlannedAlarm(id: id.hasPrefix("snooze.") ? id : "snooze.\(id)", title: titleAfterSnooze ?? title, body: body, fireDate: date)
+        PlannedAlarm(id: "snooze.\(baseID)", title: titleAfterSnooze ?? title, body: body, fireDate: date)
     }
 }
 

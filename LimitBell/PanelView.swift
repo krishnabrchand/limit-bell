@@ -5,19 +5,32 @@ struct PanelView: View {
     @Environment(\.openSettings) private var openSettings
     /// The alarm whose form is open at the start. Only the snapshots set it.
     var editedAlarm: UUID?
+    /// The height of the screen without the menu bar. Only the snapshots set it.
+    var screenHeight: CGFloat?
     @State private var expanded: UUID?
     @State private var contentHeight: CGFloat = 300
+    @State private var bannersHeight: CGFloat = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
             // An alarm or a report can arrive between two ticks.
             let now = max(context.date, store.minute)
             VStack(alignment: .leading, spacing: 0) {
-                if !store.ringing.isEmpty { RingingBanners(alarms: store.ringing).padding([.horizontal, .top], 14) }
+                if !store.ringing.isEmpty {
+                    RingingBanners(alarms: store.ringing).padding([.horizontal, .top], 14)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { bannersHeight = $0 }
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let copy = store.keptSettings { KeptSettingsMessage(copy: copy) }
-                        ForEach(store.snoozed) { SnoozedRow(alarm: $0, now: now) }
+                        ForEach(store.missed) { alarm in
+                            WaitingRow(alarm: alarm, icon: "bell.slash.fill", state: "Missed", detail: "Missed: \(Format.moment(alarm.fireDate, now: now))",
+                                       button: "OK", hint: "Hide the missed alarm") { store.dismissMissed(alarm) }
+                        }
+                        ForEach(store.snoozed) { alarm in
+                            WaitingRow(alarm: alarm, icon: "zzz", state: "Snoozed", detail: "Rings again at \(Format.moment(alarm.fireDate, now: now)), in \(Format.countdown(to: alarm.fireDate, from: now))",
+                                       button: "Cancel", hint: "Cancel snooze") { store.cancelSnooze(alarm) }
+                        }
                         ForEach(store.preferences.accounts) { account in
                             AccountCard(account: store.binding(for: account), now: now, isExpanded: isExpanded(account),
                                         isOnlyAccount: store.preferences.accounts.count == 1)
@@ -32,7 +45,7 @@ struct PanelView: View {
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(contentHeight, 620))
+                .frame(height: min(contentHeight, scrollLimit))
                 Divider()
                 footer.padding(.horizontal, 14).padding(.vertical, 8)
             }
@@ -42,6 +55,12 @@ struct PanelView: View {
             store.refreshNow()
             Task { await store.notifications.updateStatus(); store.refresh() }
         }
+    }
+
+    /// The panel must fit on a small screen. The ringing alarms stay in view, and the part below them scrolls.
+    private var scrollLimit: CGFloat {
+        let screen = screenHeight ?? NSScreen.main?.visibleFrame.height ?? 800
+        return max(min(620, screen - 60) - (store.ringing.isEmpty ? 0 : bannersHeight), 120)
     }
 
     private func isExpanded(_ account: Account) -> Binding<Bool> {
@@ -226,8 +245,8 @@ private struct RingingBanner: View {
             Label { Text(alarm.title).lineLimit(2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
                 .fontWeight(.semibold)
             Spacer()
-            Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.snooze(alarm) }.fixedSize()
-            Button("Stop") { store.stop(alarm) }
+            Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.answer { store.snooze(alarm) } }.fixedSize()
+            Button("Stop") { store.answer { store.stop(alarm) } }
                 .buttonStyle(.borderedProminent).fixedSize()
                 .keyboardShortcut(isFirst ? .defaultAction : nil)
         }
@@ -236,22 +255,26 @@ private struct RingingBanner: View {
     }
 }
 
-/// An alarm that rings again later.
-private struct SnoozedRow: View {
+/// An alarm that does not ring now: a snoozed one, or one that came too late.
+private struct WaitingRow: View {
     @Environment(AppStore.self) private var store
     let alarm: PlannedAlarm
-    let now: Date
+    let icon: String
+    let state: String
+    let detail: String
+    let button: String
+    let hint: String
+    let action: () -> Void
 
     var body: some View {
         HStack {
-            Image(systemName: "zzz").foregroundStyle(.orange).accessibilityLabel("Snoozed")
+            Image(systemName: icon).foregroundStyle(.orange).accessibilityLabel(state)
             VStack(alignment: .leading, spacing: 1) {
-                Text(alarm.title).lineLimit(1)
-                Text("Rings again at \(Format.moment(alarm.fireDate, now: now)), in \(Format.countdown(to: alarm.fireDate, from: now))")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(alarm.title).lineLimit(1).help(alarm.title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Cancel") { store.cancelSnooze(alarm) }.buttonStyle(.link).accessibilityLabel("Cancel snooze")
+            Button(button) { store.answer(action) }.buttonStyle(.link).accessibilityLabel(hint)
         }
         .font(.callout)
         .padding(10)

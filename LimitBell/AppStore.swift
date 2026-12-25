@@ -26,15 +26,20 @@ struct LimitState {
     private(set) var usage: [UUID: UsageSnapshot]
     /// Changes once a minute; drives the menu bar title.
     private(set) var minute = Date()
-    /// The snoozed ones are saved apart from the preferences, and only until they ring.
+    /// The lists are saved apart from the preferences, so that no alarm is lost when LimitBell closes.
     private var alarms: ActiveAlarms {
         didSet {
-            if alarms.snoozed != oldValue.snoozed { save(alarms.snoozed, key: "snoozedAlarms") }
+            for (key, list) in Self.lists(alarms) where savedLists[key] != list {
+                save(list, key: key)
+                savedLists[key] = list
+                pause.begin(uptime: ProcessInfo.processInfo.systemUptime)
+            }
             if alarms.ringing != oldValue.ringing { showRinging() }
         }
     }
     var ringing: [PlannedAlarm] { alarms.ringing }
     var snoozed: [PlannedAlarm] { alarms.snoozed }
+    var missed: [PlannedAlarm] { alarms.missed }
     private(set) var bridgeStatus: [UUID: StatusLineBridge.Status] = [:]
     /// The last problem of each account's source, in words for the user.
     private(set) var problems: [UUID: String] = [:]
@@ -46,6 +51,10 @@ struct LimitState {
     let notifications = NotificationScheduler()
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var savedLists: [String: [PlannedAlarm]] = [:]
+    /// The alarms that rang when LimitBell closed, until they ring again.
+    @ObservationIgnored private var unanswered: Set<String> = []
+    @ObservationIgnored private var pause = AnswerPause()
     /// macOS shows no notification for an alarm that rings now, so the window shows it.
     @ObservationIgnored private var usesWindow = false
     @ObservationIgnored private var usageFileDates: [UUID: Date] = [:]
@@ -81,7 +90,11 @@ struct LimitState {
         let preferences = saved ?? Preferences()
         self.preferences = preferences
         usage = load("usageByAccount") ?? [:]
-        alarms = ActiveAlarms(snoozed: load("snoozedAlarms") ?? [])
+        let wereRinging: [PlannedAlarm] = load("ringingAlarms") ?? []
+        let alarms = ActiveAlarms(ringing: wereRinging, snoozed: load("snoozedAlarms") ?? [], missed: load("missedAlarms") ?? [])
+        self.alarms = alarms
+        savedLists = Self.lists(alarms).merging(["ringingAlarms": wereRinging]) { $1 }
+        unanswered = Set(wereRinging.map(\.id))
         // Fixes the identity of the first account, which the alarms and saved usage refer to.
         save(preferences, key: "preferences")
     }
@@ -94,7 +107,8 @@ struct LimitState {
         for account in preferences.accounts where bridgeStatus[account.id] == .connected {
             try? bridge(for: account)?.installScript()
         }
-        refresh()
+        // An alarm can be due right now. Then it matters if macOS has already shown a notification for it.
+        Task { await notifications.updateStatus(); refresh() }
         let timer = Timer(timeInterval: 5, repeats: true) { _ in
             MainActor.assumeIsolated { [weak self] in self?.refresh() }
         }
@@ -318,11 +332,16 @@ struct LimitState {
         if new != alarms { alarms = new }
     }
 
+    private static func lists(_ alarms: ActiveAlarms) -> [String: [PlannedAlarm]] {
+        ["ringingAlarms": alarms.ringing, "snoozedAlarms": alarms.snoozed, "missedAlarms": alarms.missed]
+    }
+
     private func fire(_ alarm: PlannedAlarm, now: Date) {
-        // After a long sleep the notification alone is enough.
-        guard now.timeIntervalSince(alarm.fireDate) < 3600 else { return }
-        let useWindow = !notifications.isAuthorized
+        let useWindow = unanswered.remove(alarm.id) != nil || !notifications.isAuthorized
+        // Otherwise the notification alone is enough.
         guard preferences.ringUntilStopped || useWindow else { return }
+        // After a long sleep, or a long time closed, the panel only tells the user about it.
+        guard now.timeIntervalSince(alarm.fireDate) < 3600 else { return change { $0.miss(alarm) } }
         usesWindow = useWindow || (usesWindow && !ringing.isEmpty)
         change { $0.ring(alarm) }
         if preferences.ringUntilStopped {
@@ -348,7 +367,17 @@ struct LimitState {
             return
         }
         guard usesWindow else { return }
-        alarmWindow.show(first, waiting: ringing.count - 1, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in self?.stop(first) } onSnooze: { [weak self] in self?.snooze(first) }
+        alarmWindow.show(first, waiting: ringing.count - 1, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in
+            self?.answer { self?.stop(first) }
+        } onSnooze: { [weak self] in
+            self?.answer { self?.snooze(first) }
+        }
+    }
+
+    /// For every button that answers an alarm, in the window and in the panel.
+    func answer(_ action: () -> Void) {
+        let isRepeatedKey = NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false
+        if pause.allowsAnswer(uptime: ProcessInfo.processInfo.systemUptime, isRepeatedKey: isRepeatedKey) { action() }
     }
 
     /// Stops only this alarm. The others keep ringing.
@@ -368,6 +397,8 @@ struct LimitState {
         change { $0.cancelSnooze(alarm) }
         refresh()
     }
+
+    func dismissMissed(_ alarm: PlannedAlarm) { change { $0.dismissMissed(alarm) } }
 
     func previewSound() { ringer.playOnce(soundName: preferences.soundName) }
 

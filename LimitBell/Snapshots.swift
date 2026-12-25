@@ -162,6 +162,21 @@ enum Snapshots {
         store.refresh()
         func waitingTitles() -> [String] { store.ringing.map(\.title) }
         let allRing = waitingTitles() == together.map(\.label)
+        // LimitBell closes while they ring. The one-time alarms are already off, and still ring again.
+        func restart() -> AppStore {
+            let store = AppStore(defaults: defaults, dataDirectory: root.appending(path: "data"))
+            store.notifications.isSchedulingEnabled = false
+            store.areToolsEnabled = false
+            store.refresh()
+            return store
+        }
+        let second = restart()
+        let ringAfterRestart = second.ringing == store.ringing && second.alarmWindow.contentView != nil && second.missed.isEmpty
+            && second.preferences.customAlarms.allSatisfy { !$0.isEnabled }
+        second.ringing.first.map(second.stop)
+        let third = restart()
+        let answeredStaysAnswered = third.ringing.map(\.title) == ["Second alarm", "Third alarm", "Fourth alarm"]
+        for other in [second, third] { other.ringing.forEach(other.stop) }
         capture(PanelView().environment(store), folder.appending(path: "panel-ringing-several.png"))
         if let window = store.alarmWindow.contentView { save(window, folder.appending(path: "alarm-window-several.png")) }
         // A double-click on Stop: the second click comes when the next alarm is already in the window.
@@ -191,6 +206,41 @@ enum Snapshots {
         capture(PanelView().environment(store), folder.appending(path: "panel-ringing-long.png"))
         store.ringing.forEach(store.stop)
 
+        // In the panel, a double-click or a held key must answer one alarm only.
+        store.preferences.customAlarms = (1...6).map { CustomAlarm(label: "Alarm \($0)", date: Date(timeIntervalSinceNow: 1)) }
+        RunLoop.main.run(until: .now + 1.2)
+        store.refresh()
+        let answers = InputCheck.answerInPanel(PanelView().environment(store)) { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
+        store.ringing.forEach(store.stop)
+        store.snoozed.forEach(store.cancelSnooze)
+
+        // Many long alarms and accounts on a small screen.
+        let usual = store.preferences
+        store.preferences.accounts += (1...3).map { _ in Account(provider: .gemini, isAutomatic: false) }
+        store.preferences.customAlarms = (1...5).map { CustomAlarm(label: "\($0). " + String(repeating: "A very long name for an alarm ", count: 9), date: Date(timeIntervalSinceNow: 1)) }
+        RunLoop.main.run(until: .now + 1.2)
+        store.refresh()
+        let small = capture(PanelView(screenHeight: 640).environment(store), folder.appending(path: "panel-small-screen.png"))
+        let large = capture(PanelView(screenHeight: 1400).environment(store), folder.appending(path: "panel-ringing-many.png"))
+        let heights = "panel height: \(Int(small)) on a screen of 640 \(small <= 640 ? "ok" : "WRONG"), \(Int(large)) on a large screen \(large <= 700 ? "ok" : "WRONG")"
+        store.ringing.forEach(store.stop)
+        store.preferences = usual
+
+        // An alarm that waited for more than an hour while LimitBell was closed does not ring, but the panel tells about it.
+        let late = [("Old alarm", -7200.0), ("Recent alarm", -600), ("Old snooze", -10800)].map { CustomAlarm(label: $0.0, date: Date(timeIntervalSinceNow: $0.1)) }
+        store.preferences.customAlarms = late
+        let lateAlarms = late.map { PlannedAlarm(id: "custom.\($0.id.uuidString)", title: $0.label, body: "", fireDate: $0.date) }
+        defaults.set(try? JSONEncoder().encode(Array(lateAlarms.prefix(2))), forKey: "ringingAlarms")
+        defaults.set(try? JSONEncoder().encode([lateAlarms[2].snoozed(until: lateAlarms[2].fireDate)]), forKey: "snoozedAlarms")
+        let afterLongTime = restart()
+        let missesOld = afterLongTime.ringing.map(\.title) == ["Recent alarm"] && afterLongTime.missed.map(\.title) == ["Old snooze", "Old alarm"] && afterLongTime.snoozed.isEmpty
+        afterLongTime.ringing.forEach(afterLongTime.stop)
+        capture(PanelView().environment(afterLongTime), folder.appending(path: "panel-missed.png"))
+        let missedAgain = restart()
+        let staysMissed = missedAgain.ringing.isEmpty && missedAgain.missed == afterLongTime.missed && missedAgain.missed.count == 2
+        missedAgain.missed.forEach(missedAgain.dismissMissed)
+        let dismissed = missedAgain.missed.isEmpty && restart().missed.isEmpty
+
         // Snooze silences the alarm and rings it again, also when the app starts again in between.
         let snoozedAlarm = CustomAlarm(label: "Snoozed alarm", date: Date(timeIntervalSinceNow: 1), note: "Call back")
         store.preferences.customAlarms = [snoozedAlarm]
@@ -204,10 +254,7 @@ enum Snapshots {
         capture(PanelView().environment(store), folder.appending(path: "panel-snoozed.png"))
         planned?.fireDate = Date(timeIntervalSinceNow: 1.5)
         defaults.set(try? JSONEncoder().encode([planned].compactMap { $0 }), forKey: "snoozedAlarms")
-        let restartedStore = AppStore(defaults: defaults, dataDirectory: root.appending(path: "data"))
-        restartedStore.notifications.isSchedulingEnabled = false
-        restartedStore.areToolsEnabled = false
-        restartedStore.refresh()
+        let restartedStore = restart()
         let waits = restartedStore.ringing.isEmpty && restartedStore.snoozed.count == 1
         RunLoop.main.run(until: .now + 1.7)
         restartedStore.refresh()
@@ -254,6 +301,9 @@ enum Snapshots {
         \(snoozeLength)
         snooze: button silences it for 10 min \(snoozes), rings again after a restart \(ringsAgain), again and again \(snoozesTwice), deleting the alarm cancels it \(deletionCancels), cancel \(cancels)
         together: all ring \(allRing), a double-click stops one \(doubleClick), snoozes one, with the new length \(snoozesOne), deletes one \(deletesOne), an old notification stops no other \(oldNotification), all answered \(allAnswered)
+        restart: the ringing alarms ring again \(ringAfterRestart), an answered one does not \(answeredStaysAnswered), after more than an hour they are shown as missed \(missesOld), until OK \(staysMissed), \(dismissed)
+        \(answers)
+        \(heights)
         \(typingDescription)
         \(undo)
         \(returnKey)
@@ -266,7 +316,9 @@ enum Snapshots {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) {
+    /// Returns the height.
+    @discardableResult
+    private static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) -> CGFloat {
         let host = NSHostingView(rootView: view.background(background))
         let window = NSWindow(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
@@ -276,6 +328,7 @@ enum Snapshots {
         RunLoop.main.run(until: .now + 0.3)
         save(host, url)
         window.orderOut(nil)
+        return host.fittingSize.height
     }
 
     /// Two pixels per point on every screen, so that the text is sharp.

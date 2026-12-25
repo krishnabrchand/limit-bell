@@ -4,17 +4,11 @@ import SwiftUI
 /// Shows one alarm at a time, and how many more are waiting.
 final class AlarmWindow {
     private var panel: NSPanel?
-    private var shown: (id: String, since: Date)?
     var contentView: NSView? { panel?.contentView }
 
     /// Opens the window, or changes what it shows.
     func show(_ alarm: PlannedAlarm, waiting: Int, snoozeMinutes: Int, onStop: @escaping () -> Void, onSnooze: @escaping () -> Void) {
-        if shown?.id != alarm.id { shown = (alarm.id, .now) }
-        // The second click of a double-click must not answer the next alarm, which has just appeared in the same place.
-        func answer(_ action: @escaping () -> Void) -> () -> Void {
-            { [weak self] in if let shown = self?.shown, Date().timeIntervalSince(shown.since) > 0.5 { action() } }
-        }
-        let view = AlarmWindowView(alarm: alarm, waiting: waiting, snoozeMinutes: snoozeMinutes, onStop: answer(onStop), onSnooze: answer(onSnooze))
+        let view = AlarmWindowView(alarm: alarm, waiting: waiting, snoozeMinutes: snoozeMinutes, onStop: onStop, onSnooze: onSnooze)
         if let panel, let host = panel.contentView as? NSHostingView<AlarmWindowView> {
             // The upper right corner stays where it is, also if the user has moved the window.
             host.rootView = view
@@ -45,7 +39,6 @@ final class AlarmWindow {
     func close() {
         panel?.close()
         panel = nil
-        shown = nil
     }
 }
 
