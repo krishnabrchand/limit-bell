@@ -119,11 +119,13 @@ struct Preferences: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         customAlarms = try c.decodeIfPresent([CustomAlarm].self, forKey: .customAlarms) ?? []
-        soundName = try c.decodeIfPresent(String.self, forKey: .soundName) ?? "Glass"
-        ringUntilStopped = try c.decodeIfPresent(Bool.self, forKey: .ringUntilStopped) ?? false
-        let snooze = try c.decodeIfPresent(Int.self, forKey: .snoozeMinutes) ?? 10
-        snoozeMinutes = min(max(snooze, Self.snoozeRange.lowerBound), Self.snoozeRange.upperBound)
-        menuBarStyle = try c.decodeIfPresent(MenuBarStyle.self, forKey: .menuBarStyle) ?? .percent
+        // A bad value in one of these simple settings must not cost the accounts and alarms.
+        if let name = try? c.decode(String.self, forKey: .soundName) { soundName = name }
+        if let rings = try? c.decode(Bool.self, forKey: .ringUntilStopped) { ringUntilStopped = rings }
+        if let style = try? c.decode(MenuBarStyle.self, forKey: .menuBarStyle) { menuBarStyle = style }
+        if let minutes = try? c.decode(Int.self, forKey: .snoozeMinutes) {
+            snoozeMinutes = min(max(minutes, Self.snoozeRange.lowerBound), Self.snoozeRange.upperBound)
+        }
         if let accounts = try c.decodeIfPresent([Account].self, forKey: .accounts) {
             self.accounts = accounts
         } else {

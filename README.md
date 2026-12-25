@@ -48,7 +48,7 @@ You see a bell and a number, for example **76%**. This means that you have **use
 
 If you see only the bell, there is no number to show now. Click the bell to see why. Another reason can be that the account is not turned on for the menu bar. See [Choose the accounts in the menu bar](#choose-the-accounts-in-the-menu-bar).
 
-While LimitBell rings, the name of the alarm replaces the number until you click **Stop** or **Snooze**.
+While LimitBell rings, the name of the alarm replaces the number until you click **Stop** or **Snooze**. If more alarms are waiting, you also see how many, for example **Weekly report +2**.
 
 LimitBell has no icon in the Dock and no main window. The bell is the app.
 
@@ -367,7 +367,11 @@ Until you click, the menu bar shows the name of the alarm instead of the number.
 
 A snoozed alarm is at the top of the panel, with the time when it rings again. If you do not need it any more, click **Cancel** there. You can snooze an alarm as often as you like. To change how long it waits, see [Snooze length](#change-the-menu-bar-the-sound-and-the-start).
 
-The sound plays once. If you want it to repeat until you react, turn on **Settings > General > Ring until I stop it**. This works only while LimitBell is running. You can then stop or snooze it in the alarm window, in the panel, or on the notification.
+If you switch an alarm off, or change its name or description, a snooze that is already waiting stays as it was. It still rings, with the old text. To stop it, click **Cancel**. If you delete the alarm, its snooze goes too.
+
+**If several alarms ring**, no alarm is lost. The window shows the one that has waited longest, and tells you how many more are waiting. When you click **Stop** or **Snooze**, the next one appears. The buttons wait half a second before they react, so that a double-click does not stop the next alarm too. In the panel, each alarm has its own buttons. If there are more than three, the panel shows the first three.
+
+The sound plays once. If you want it to repeat until you react, turn on **Settings > General > Ring until I stop it**. This works only while LimitBell is running. You can then stop or snooze it in the alarm window, in the panel, or on the notification. On the notification, the button says only **Snooze**, without the time.
 
 **Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake.
 
@@ -647,7 +651,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 39 tests in 9 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 46 tests in 10 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -683,6 +687,7 @@ Xcode finds new files in these folders by itself.
 | `Accounts.swift` | Providers, accounts and preferences, and accounts that share a folder |
 | `Usage.swift` | The two limits, usage numbers, merging of reports, and time formats |
 | `Alarms.swift` | Reset alarms, own alarms, times set by hand, and the alarm plan |
+| `ActiveAlarms.swift` | The alarms that ring now, the snoozed ones, and what Stop and Snooze do |
 | `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
 | `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
 | `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
@@ -695,7 +700,7 @@ Xcode finds new files in these folders by itself.
 | `DurationField.swift` | The fields for days, hours and minutes |
 | `NotificationScheduler.swift` | Gives planned alarms to macOS |
 | `AlarmWindow.swift` | The window that replaces a notification |
-| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the number fields and the description field |
+| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, and the alarm window |
 | **`LimitBellTests/`** | **The tests** |
 
 The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline).

@@ -19,16 +19,22 @@ struct LimitState {
             guard preferences != oldValue else { return }
             save(preferences, key: "preferences")
             refresh()
+            // The window shows the snooze length.
+            if !ringing.isEmpty { showRinging() }
         }
     }
     private(set) var usage: [UUID: UsageSnapshot]
     /// Changes once a minute; drives the menu bar title.
     private(set) var minute = Date()
-    private(set) var ringing: PlannedAlarm?
-    /// Alarms that ring again later. Saved apart from the preferences, and only until they ring.
-    private(set) var snoozed: [PlannedAlarm] {
-        didSet { save(snoozed, key: "snoozedAlarms") }
+    /// The snoozed ones are saved apart from the preferences, and only until they ring.
+    private var alarms: ActiveAlarms {
+        didSet {
+            if alarms.snoozed != oldValue.snoozed { save(alarms.snoozed, key: "snoozedAlarms") }
+            if alarms.ringing != oldValue.ringing { showRinging() }
+        }
     }
+    var ringing: [PlannedAlarm] { alarms.ringing }
+    var snoozed: [PlannedAlarm] { alarms.snoozed }
     private(set) var bridgeStatus: [UUID: StatusLineBridge.Status] = [:]
     /// The last problem of each account's source, in words for the user.
     private(set) var problems: [UUID: String] = [:]
@@ -40,8 +46,8 @@ struct LimitState {
     let notifications = NotificationScheduler()
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var plan: [PlannedAlarm] = []
-    @ObservationIgnored private var lastFired: [String: Date] = [:]
+    /// macOS shows no notification for an alarm that rings now, so the window shows it.
+    @ObservationIgnored private var usesWindow = false
     @ObservationIgnored private var usageFileDates: [UUID: Date] = [:]
     /// When the tool was last asked for each login folder, and the ones being asked now.
     @ObservationIgnored private var asked: [URL: Date] = [:]
@@ -75,13 +81,13 @@ struct LimitState {
         let preferences = saved ?? Preferences()
         self.preferences = preferences
         usage = load("usageByAccount") ?? [:]
-        snoozed = load("snoozedAlarms") ?? []
+        alarms = ActiveAlarms(snoozed: load("snoozedAlarms") ?? [])
         // Fixes the identity of the first account, which the alarms and saved usage refer to.
         save(preferences, key: "preferences")
     }
 
     func start() {
-        notifications.onStop = { [weak self] in self?.stopRinging() }
+        notifications.onStop = { [weak self] in self?.stop($0) }
         notifications.onSnooze = { [weak self] in self?.snooze($0) }
         refreshBridgeStatus()
         // Keeps the scripts current after an app update.
@@ -210,11 +216,12 @@ struct LimitState {
 
         let now = Date()
         // Due alarms go first: planning again drops everything in the past.
-        for alarm in plan where alarm.fireDate <= now && hasOwner(alarm) { fire(alarm, now: now) }
-        if let ringing, !hasOwner(ringing) { stopRinging() }
-        if snoozed.contains(where: { $0.fireDate <= now || !hasOwner($0) }) {
-            snoozed.removeAll { $0.fireDate <= now || !hasOwner($0) }
+        var due: [PlannedAlarm] = []
+        change {
+            $0.keepOnly(owners: preferences.customAlarms.map(\.id) + preferences.accounts.map(\.id))
+            due = $0.takeDue(now: now)
         }
+        for alarm in due { fire(alarm, now: now) }
         expireOneTimeAlarms(now: now)
         for account in preferences.accounts {
             switch account.activeSource {
@@ -300,31 +307,24 @@ struct LimitState {
     private func replan(now: Date) {
         let new = AlarmPlanner.plan(accounts: preferences.accounts, reset: { self.kinds($0).contains($1) ? self.state($0, $1, now: now).reset : nil },
                                     custom: preferences.customAlarms, now: now, calendar: .current)
-            // A reported reset time can shift by seconds; do not ring twice for the same reset.
-            .filter { alarm in
-                guard alarm.id.hasPrefix("reset."), let last = lastFired[alarm.id] else { return true }
-                return abs(alarm.fireDate.timeIntervalSince(last)) > 120
-            }
-            + snoozed
-        plan = new
-        notifications.sync(new, soundName: preferences.soundName, now: now)
+        change { $0.replan(new) }
+        notifications.sync(alarms.plan, soundName: preferences.soundName, now: now)
     }
 
-    /// False when the user has deleted the own alarm, or the account, that the planned alarm belongs to.
-    private func hasOwner(_ alarm: PlannedAlarm) -> Bool {
-        (preferences.customAlarms.map(\.id) + preferences.accounts.map(\.id)).contains { alarm.id.contains($0.uuidString) }
+    /// Most checks change nothing. Then the views and the saved data stay as they are.
+    private func change(_ body: (inout ActiveAlarms) -> Void) {
+        var new = alarms
+        body(&new)
+        if new != alarms { alarms = new }
     }
 
     private func fire(_ alarm: PlannedAlarm, now: Date) {
-        lastFired[alarm.id] = alarm.fireDate
         // After a long sleep the notification alone is enough.
         guard now.timeIntervalSince(alarm.fireDate) < 3600 else { return }
         let useWindow = !notifications.isAuthorized
         guard preferences.ringUntilStopped || useWindow else { return }
-        ringing = alarm
-        if useWindow {
-            alarmWindow.show(alarm, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in self?.stopRinging() } onSnooze: { [weak self] in self?.snooze(alarm) }
-        }
+        usesWindow = useWindow || (usesWindow && !ringing.isEmpty)
+        change { $0.ring(alarm) }
         if preferences.ringUntilStopped {
             ringer.start(soundName: preferences.soundName)
         } else {
@@ -340,22 +340,32 @@ struct LimitState {
         }
     }
 
-    func stopRinging() {
-        ringer.stop()
-        alarmWindow.close()
-        ringing = nil
+    /// Keeps the sound and the window in step with the alarms that ring.
+    private func showRinging() {
+        guard let first = ringing.first else {
+            ringer.stop()
+            alarmWindow.close()
+            return
+        }
+        guard usesWindow else { return }
+        alarmWindow.show(first, waiting: ringing.count - 1, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in self?.stop(first) } onSnooze: { [weak self] in self?.snooze(first) }
     }
 
-    /// Silences the alarm now and rings it again after the length from the settings.
+    /// Stops only this alarm. The others keep ringing.
+    func stop(_ alarm: PlannedAlarm) {
+        change { $0.stop(alarm, now: .now) }
+        refresh()
+    }
+
+    /// Silences only this alarm now, and rings it again after the length from the settings.
     func snooze(_ alarm: PlannedAlarm) {
-        stopRinging()
-        let again = alarm.snoozed(until: Date(timeIntervalSinceNow: Double(preferences.snoozeMinutes * 60)))
-        snoozed = snoozed.filter { $0.id != again.id } + [again]
+        let now = Date()
+        change { $0.snooze(alarm, until: now + Double(preferences.snoozeMinutes * 60), now: now) }
         refresh()
     }
 
     func cancelSnooze(_ alarm: PlannedAlarm) {
-        snoozed.removeAll { $0.id == alarm.id }
+        change { $0.cancelSnooze(alarm) }
         refresh()
     }
 

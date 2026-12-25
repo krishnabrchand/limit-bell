@@ -6,7 +6,7 @@ import UserNotifications
     private(set) var isAuthorized = false
     private(set) var isDenied = false
     private(set) var requestError: String?
-    @ObservationIgnored var onStop: () -> Void = {}
+    @ObservationIgnored var onStop: (PlannedAlarm) -> Void = { _ in }
     @ObservationIgnored var onSnooze: (PlannedAlarm) -> Void = { _ in }
     /// Off while drawing snapshots, so that sample alarms never reach the real schedule.
     @ObservationIgnored var isSchedulingEnabled = true
@@ -75,12 +75,12 @@ import UserNotifications
         [.banner, .list, .sound]
     }
 
-    /// Clicking, dismissing or pressing Stop on the notification silences the alarm. Snooze also plans it again.
+    /// Clicking, dismissing or pressing Stop on the notification silences its own alarm, no other one. Snooze also plans it again.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
         let alarm = PlannedAlarm(id: request.identifier, title: request.content.title, body: request.content.body, fireDate: response.notification.date,
                                  titleAfterSnooze: request.content.userInfo["titleAfterSnooze"] as? String)
         let snoozes = response.actionIdentifier == "snooze"
-        await MainActor.run { if snoozes { onSnooze(alarm) } else { onStop() } }
+        await MainActor.run { if snoozes { onSnooze(alarm) } else { onStop(alarm) } }
     }
 }

@@ -97,16 +97,48 @@ enum InputCheck {
         return "snooze length: " + steps.joined(separator: ", ")
     }
 
-    /// Clicks the lower button of the alarm window, Snooze, like a mouse.
-    static func clickLowerRight(in content: NSView) {
+    /// Clicks a button of the alarm window like a mouse: Stop, or the lower one, Snooze.
+    static func clickRight(in content: NSView, lower: Bool) {
         guard let window = content.window else { return }
-        let point = NSPoint(x: content.bounds.maxX - 50, y: content.bounds.midY - 14)
+        let point = NSPoint(x: content.bounds.maxX - 50, y: content.bounds.midY + (lower ? -14 : 14))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             window.sendEvent(event)
             RunLoop.main.run(until: .now + 0.05)
         }
-        wait()
+    }
+
+    /// After undo and redo, the text on screen and the saved text must be the same, in the name and in the description.
+    static func undo(in panel: some View, saved: @escaping () -> CustomAlarm) -> String {
+        let (host, window) = open(panel)
+        defer { window.orderOut(nil) }
+        guard let field = descriptionField(host, window),
+              let name = all(NSTextField.self, in: host).first(where: { $0.isEditable && $0.frame.width > 150 && $0 !== field }) else { return "undo: WRONG, no fields" }
+        var steps: [String] = []
+        for (title, field, text) in [("name", name, { saved().label }), ("description", field, { saved().note ?? "" })] as [(String, NSTextField, () -> String)] {
+            window.makeFirstResponder(field); wait()
+            guard let editor = window.firstResponder as? NSTextView, let undo = editor.undoManager else { return "undo: WRONG, no undo in \(title)" }
+            let start = editor.string
+            editor.setSelectedRange(NSRange(location: (start as NSString).length, length: 0))
+            for c in "One" { press(String(c), 0, in: window) }
+            editor.breakUndoCoalescing()
+            if title == "description" { press("\r", 36, in: window); editor.breakUndoCoalescing() }
+            for c in "two" { press(String(c), 0, in: window) }
+            wait()
+            let typed = editor.string
+            func expect(_ step: String, _ isExpected: Bool) {
+                wait()
+                steps.append("\(title) \(step) \(isExpected && text() == editor.string ? "ok" : "WRONG (shown \(editor.string.debugDescription), saved \(text().debugDescription))")")
+            }
+            expect("typed", typed.hasSuffix("two"))
+            undo.undo(); expect("undo", editor.string != typed)
+            var count = 1
+            while undo.canUndo, editor.string != start, count < 10 { undo.undo(); count += 1; wait() }
+            expect("undo all", editor.string == start)
+            for _ in 0..<count { undo.redo() }
+            expect("redo all", editor.string == typed)
+        }
+        return "undo: " + steps.joined(separator: ", ")
     }
 
     /// Types a description in the panel, with the form of the alarm open. The panel may grow with a new line, but not with the first letter.

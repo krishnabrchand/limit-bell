@@ -60,19 +60,21 @@ enum Snapshots {
             store.preferences.customAlarms[0].note = note
             capture(panel(editing: alarm.id).environment(store), folder.appending(path: "alarm-form-\(name).png"))
             let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
-            capture(AlarmWindowView(alarm: ringing, snoozeMinutes: 10) {} onSnooze: {}, folder.appending(path: "alarm-window-\(name).png"), background: .clear)
+            capture(AlarmWindowView(alarm: ringing, waiting: 0, snoozeMinutes: 10) {} onSnooze: {}, folder.appending(path: "alarm-window-\(name).png"), background: .clear)
         }
         capture(PanelView().environment(store), folder.appending(path: "alarm-list-long.png"))
         store.preferences.customAlarms[0].note = lines
         capture(PanelView().environment(store), folder.appending(path: "alarm-list-lines.png"))
         store.preferences.customAlarms[0].note = long
         let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
-        let longText = InputCheck.measureLongText(in: AlarmWindowView(alarm: ringing, snoozeMinutes: 10) {} onSnooze: {})
+        let longText = InputCheck.measureLongText(in: AlarmWindowView(alarm: ringing, waiting: 0, snoozeMinutes: 10) {} onSnooze: {})
         // Without accounts, the panel is far below its greatest height, so a jump would show.
         let accounts = store.preferences.accounts
         store.preferences.accounts = []
         store.preferences.customAlarms[0].note = nil
         let typingDescription = InputCheck.typeDescription(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
+        store.preferences.customAlarms[0].note = nil
+        let undo = InputCheck.undo(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0] }
         store.preferences.customAlarms[0].note = nil
         let returnKey = InputCheck.pressReturn(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
         store.preferences.customAlarms[0] = alarm
@@ -123,12 +125,12 @@ enum Snapshots {
         store.preferences.customAlarms = [CustomAlarm(label: "Test alarm", date: Date(timeIntervalSinceNow: 1))]
         RunLoop.main.run(until: .now + 1.2)
         store.refresh()
-        let rang = store.ringing?.title == "Test alarm"
+        let rang = store.ringing.map(\.title) == ["Test alarm"]
         capture(PanelView().environment(store), folder.appending(path: "panel-ringing.png"))
         let window = store.alarmWindow.contentView
         if let window { save(window, folder.appending(path: "alarm-window.png")) }
-        store.stopRinging()
-        let stopWorks = store.ringing == nil && store.alarmWindow.contentView == nil
+        store.ringing.forEach(store.stop)
+        let stopWorks = store.ringing.isEmpty && store.alarmWindow.contentView == nil
         let switchedOff = !store.preferences.customAlarms[0].isEnabled
 
         // Deleting the alarm, or the account with the alarm, stops the ringing too. Deleting another alarm does not.
@@ -138,8 +140,8 @@ enum Snapshots {
         let deleted = CustomAlarm(label: "Deleted alarm", date: Date(timeIntervalSinceNow: 3))
         store.preferences.accounts.append(owner)
         store.preferences.customAlarms.append(deleted)
-        func isRinging(_ id: UUID) -> Bool { store.ringing?.id.contains(id.uuidString) == true && store.alarmWindow.contentView != nil }
-        func isQuiet() -> Bool { store.ringing == nil && store.alarmWindow.contentView == nil }
+        func isRinging(_ id: UUID) -> Bool { store.ringing.contains { $0.id.contains(id.uuidString) } && store.alarmWindow.contentView != nil }
+        func isQuiet() -> Bool { store.ringing.isEmpty && store.alarmWindow.contentView == nil }
         RunLoop.main.run(until: owner.manual.fiveHourReset + 0.2)
         store.refresh()
         let accountRang = isRinging(owner.id)
@@ -153,13 +155,50 @@ enum Snapshots {
         store.preferences.customAlarms.removeAll()
         let alarmStops = alarmRang && isQuiet()
 
+        // Alarms that ring together wait for each other, and every answer is for one alarm only.
+        let together = ["First alarm", "Second alarm", "Third alarm", "Fourth alarm"].map { CustomAlarm(label: $0, date: Date(timeIntervalSinceNow: 1)) }
+        store.preferences.customAlarms = together
+        RunLoop.main.run(until: .now + 1.2)
+        store.refresh()
+        func waitingTitles() -> [String] { store.ringing.map(\.title) }
+        let allRing = waitingTitles() == together.map(\.label)
+        capture(PanelView().environment(store), folder.appending(path: "panel-ringing-several.png"))
+        if let window = store.alarmWindow.contentView { save(window, folder.appending(path: "alarm-window-several.png")) }
+        // A double-click on Stop: the second click comes when the next alarm is already in the window.
+        func click(snooze: Bool) { if let content = store.alarmWindow.contentView { InputCheck.clickRight(in: content, lower: snooze) } }
+        click(snooze: false)
+        click(snooze: false)
+        let doubleClick = waitingTitles() == ["Second alarm", "Third alarm", "Fourth alarm"]
+        RunLoop.main.run(until: .now + 0.6)
+        // The window and the snooze use the new length at once.
+        store.preferences.snoozeMinutes = 25
+        click(snooze: true)
+        let snoozesOne = waitingTitles() == ["Third alarm", "Fourth alarm"] && store.snoozed.map(\.title) == ["Second alarm"]
+            && abs(store.snoozed[0].fireDate.timeIntervalSinceNow - 1500) < 5
+        store.preferences.customAlarms.removeAll { $0.label == "Third alarm" }
+        let deletesOne = waitingTitles() == ["Fourth alarm"] && store.snoozed.count == 1 && store.alarmWindow.contentView != nil
+        // An answer on an old notification of another alarm leaves this one alone.
+        store.stop(PlannedAlarm(id: "custom.\(together[0].id.uuidString)", title: "First alarm", body: "", fireDate: .now))
+        let oldNotification = waitingTitles() == ["Fourth alarm"]
+        store.ringing.forEach(store.stop)
+        let allAnswered = isQuiet() && store.snoozed.count == 1
+        store.snoozed.forEach(store.cancelSnooze)
+        store.preferences.snoozeMinutes = 10
+        // A long name, in the panel and in the window.
+        store.preferences.customAlarms = [CustomAlarm(label: String(repeating: "A very long name for an alarm ", count: 9), date: Date(timeIntervalSinceNow: 1))]
+        RunLoop.main.run(until: .now + 1.2)
+        store.refresh()
+        capture(PanelView().environment(store), folder.appending(path: "panel-ringing-long.png"))
+        store.ringing.forEach(store.stop)
+
         // Snooze silences the alarm and rings it again, also when the app starts again in between.
         let snoozedAlarm = CustomAlarm(label: "Snoozed alarm", date: Date(timeIntervalSinceNow: 1), note: "Call back")
         store.preferences.customAlarms = [snoozedAlarm]
         RunLoop.main.run(until: snoozedAlarm.date + 0.2)
         store.refresh()
         let rangFirst = isRinging(snoozedAlarm.id)
-        if let content = store.alarmWindow.contentView { InputCheck.clickLowerRight(in: content) }
+        RunLoop.main.run(until: .now + 0.6)
+        click(snooze: true)
         var planned = store.snoozed.first
         let snoozes = rangFirst && isQuiet() && store.snoozed.count == 1 && planned.map { abs($0.fireDate.timeIntervalSinceNow - 600) < 5 } == true
         capture(PanelView().environment(store), folder.appending(path: "panel-snoozed.png"))
@@ -169,16 +208,16 @@ enum Snapshots {
         restartedStore.notifications.isSchedulingEnabled = false
         restartedStore.areToolsEnabled = false
         restartedStore.refresh()
-        let waits = restartedStore.ringing == nil && restartedStore.snoozed.count == 1
+        let waits = restartedStore.ringing.isEmpty && restartedStore.snoozed.count == 1
         RunLoop.main.run(until: .now + 1.7)
         restartedStore.refresh()
-        let ringsAgain = waits && restartedStore.ringing?.title == "Snoozed alarm" && restartedStore.ringing?.body == "Call back" && restartedStore.snoozed.isEmpty
-        if let again = restartedStore.ringing { restartedStore.snooze(again) }
-        let snoozesTwice = restartedStore.ringing == nil && restartedStore.snoozed.map(\.id) == ["snooze.custom.\(snoozedAlarm.id.uuidString)"]
+        let ringsAgain = waits && restartedStore.ringing.map(\.title) == ["Snoozed alarm"] && restartedStore.ringing.map(\.body) == ["Call back"] && restartedStore.snoozed.isEmpty
+        restartedStore.ringing.forEach(restartedStore.snooze)
+        let snoozesTwice = restartedStore.ringing.isEmpty && restartedStore.snoozed.map(\.id) == ["snooze.custom.\(snoozedAlarm.id.uuidString)"]
         restartedStore.preferences.customAlarms = []
         let deletionCancels = restartedStore.snoozed.isEmpty
-        if let first = store.snoozed.first { store.cancelSnooze(first) }
-        let cancels = store.snoozed.isEmpty && store.ringing == nil
+        store.snoozed.forEach(store.cancelSnooze)
+        let cancels = store.snoozed.isEmpty && store.ringing.isEmpty
 
         // Settings that cannot be read are kept, also when the data folder cannot be written.
         let unreadable = Data(#"{"accounts":[{"provider":"unknown"}]}"#.utf8)
@@ -214,7 +253,9 @@ enum Snapshots {
         \(typing)
         \(snoozeLength)
         snooze: button silences it for 10 min \(snoozes), rings again after a restart \(ringsAgain), again and again \(snoozesTwice), deleting the alarm cancels it \(deletionCancels), cancel \(cancels)
+        together: all ring \(allRing), a double-click stops one \(doubleClick), snoozes one, with the new length \(snoozesOne), deletes one \(deletesOne), an old notification stops no other \(oldNotification), all answered \(allAnswered)
         \(typingDescription)
+        \(undo)
         \(returnKey)
         \(longText)
         account removal works: \(removalWorks)

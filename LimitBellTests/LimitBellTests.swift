@@ -146,9 +146,123 @@ func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
         #expect(try load(DescriptionTests.old) == 10)
         #expect(try load(#"{"snoozeMinutes":0}"#) == 1)
         #expect(try load(#"{"snoozeMinutes":9000}"#) == 300)
+        // Every bad value falls back for itself only.
+        for bad in ["99999999999999999999", "10.5", #""10""#, "true", "null", "[]", "{}"] {
+            let json = DescriptionTests.old.dropLast() + #","snoozeMinutes":\#(bad)}"#
+            let p = try JSONDecoder().decode(Preferences.self, from: Data(json.utf8))
+            #expect(p.snoozeMinutes == 10 && p.accounts.count == 2 && p.customAlarms.count == 2 && p.soundName == "Ping", "\(bad)")
+        }
+        for (good, bad) in [(#""soundName":"Ping""#, #""soundName":5"#), (#""ringUntilStopped":false"#, #""ringUntilStopped":"yes""#), (#""menuBarStyle":"percent""#, #""menuBarStyle":"new""#)] {
+            #expect(DescriptionTests.old.contains(good))
+            let p = try JSONDecoder().decode(Preferences.self, from: Data(DescriptionTests.old.replacingOccurrences(of: good, with: bad).utf8))
+            #expect(p.accounts.count == 2 && p.customAlarms.count == 2 && p.ringUntilStopped == false && p.menuBarStyle == .percent, "\(bad)")
+            #expect(p.soundName == (bad.contains("soundName") ? "Glass" : "Ping"))
+        }
         var p = Preferences()
         p.snoozeMinutes = 25
         #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p)) == p)
+    }
+}
+
+@MainActor struct ActiveAlarmsTests {
+    let now = date(2026, 12, 25, 14, 0)
+    let owners = [UUID(), UUID(), UUID()]
+
+    func alarm(_ i: Int, _ prefix: String = "custom", at seconds: Double = 0) -> PlannedAlarm {
+        PlannedAlarm(id: "\(prefix).\(owners[i].uuidString)", title: "Alarm \(i)", body: "", fireDate: now + seconds)
+    }
+    /// What the app does at each check.
+    func check(_ alarms: inout ActiveAlarms, at seconds: Double, plan: [PlannedAlarm] = []) {
+        alarms.keepOnly(owners: owners)
+        for due in alarms.takeDue(now: now + seconds) { alarms.ring(due) }
+        alarms.replan(plan)
+    }
+
+    @Test func everyAlarmStaysUntilItIsAnswered() {
+        var a = ActiveAlarms()
+        a.replan([alarm(0), alarm(1), alarm(2, at: 60)])
+        check(&a, at: 1, plan: [alarm(2, at: 60)])
+        #expect(a.ringing == [alarm(0), alarm(1)])
+        // A later one waits behind them, and nothing rings twice.
+        check(&a, at: 61)
+        check(&a, at: 66)
+        #expect(a.ringing == [alarm(0), alarm(1), alarm(2, at: 60)])
+        a.stop(alarm(1), now: now + 70)
+        #expect(a.ringing == [alarm(0), alarm(2, at: 60)])
+        a.stop(alarm(0), now: now + 71)
+        a.stop(alarm(2), now: now + 72)
+        #expect(a.ringing.isEmpty && a.snoozed.isEmpty)
+    }
+
+    @Test func snoozedAlarmAndRingingAlarmDoNotReplaceEachOther() {
+        var a = ActiveAlarms()
+        a.ring(alarm(0))
+        a.snooze(alarm(0), until: now + 600, now: now)
+        a.ring(alarm(1))
+        check(&a, at: 601)
+        #expect(a.ringing.map(\.title) == ["Alarm 1", "Alarm 0"])
+        #expect(a.snoozed.isEmpty)
+        // The other way round: a new alarm comes while the snoozed one rings.
+        a.stop(alarm(1), now: now + 602)
+        a.ring(alarm(2))
+        #expect(a.ringing.map(\.title) == ["Alarm 0", "Alarm 2"])
+        a.snooze(a.ringing[0], until: now + 1200, now: now + 603)
+        #expect(a.ringing == [alarm(2)] && a.snoozed.map(\.title) == ["Alarm 0"])
+    }
+
+    @Test func deletingAnOwnerRemovesOnlyItsAlarms() {
+        var a = ActiveAlarms(snoozed: [alarm(0, "snooze.custom", at: 600), alarm(1, "snooze.custom", at: 600)])
+        a.replan([alarm(0, at: 60), alarm(1, at: 60)])
+        a.ring(alarm(0)); a.ring(alarm(1))
+        a.keepOnly(owners: [owners[1]])
+        #expect(a.ringing == [alarm(1)])
+        #expect(a.snoozed.map(\.title) == ["Alarm 1"])
+        #expect(a.plan.map(\.title) == ["Alarm 1", "Alarm 1"])
+    }
+
+    /// The app looks every few seconds, so a snooze can be due and not ring yet.
+    @Test func cancelAndNewSnoozeWorkWhenItIsDue() {
+        let due = alarm(0, "snooze.custom", at: 600)
+        var a = ActiveAlarms(snoozed: [due])
+        a.replan([])
+        #expect(a.plan == [due])
+        var cancelled = a
+        cancelled.cancelSnooze(due)
+        check(&cancelled, at: 603)
+        #expect(cancelled.ringing.isEmpty && cancelled.snoozed.isEmpty && cancelled.plan.isEmpty)
+        a.snooze(due, until: now + 1203, now: now + 603)
+        check(&a, at: 604)
+        #expect(a.ringing.isEmpty && a.snoozed.map(\.fireDate) == [now + 1203])
+        check(&a, at: 1204)
+        #expect(a.ringing.count == 1 && a.snoozed.isEmpty)
+    }
+
+    /// macOS can show the notification before the app sees that the alarm is due.
+    @Test(arguments: [false, true]) func anAnswerOnTheNotificationIsForItsOwnAlarmOnly(snoozes: Bool) {
+        var a = ActiveAlarms()
+        a.ring(alarm(1))
+        a.replan([alarm(0, "reset", at: 10)])
+        if snoozes { a.snooze(alarm(0, "reset"), until: now + 611, now: now + 11) } else { a.stop(alarm(0, "reset"), now: now + 11) }
+        // The same reset, reported a few seconds later.
+        check(&a, at: 12, plan: [alarm(0, "reset", at: 15)])
+        check(&a, at: 20)
+        #expect(a.ringing == [alarm(1)])
+        #expect(a.snoozed.count == (snoozes ? 1 : 0))
+    }
+
+    /// Stop today must not remove tomorrow.
+    @Test func stopKeepsTheNextRepeat() {
+        var a = ActiveAlarms()
+        a.ring(alarm(0))
+        a.replan([alarm(0, at: 86400)])
+        a.stop(alarm(0), now: now + 5)
+        #expect(a.plan == [alarm(0, at: 86400)])
+    }
+
+    @Test func textsForTheMenuBarAndTheWindow() {
+        #expect(Format.waiting(1) == "1 more alarm is waiting" && Format.waiting(3) == "3 more alarms are waiting")
+        #expect(Format.shortened("Weekly report") == "Weekly report")
+        #expect(Format.shortened(String(repeating: "a", count: 31)) == String(repeating: "a", count: 29) + "…")
     }
 }
 

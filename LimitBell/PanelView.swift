@@ -13,7 +13,7 @@ struct PanelView: View {
             // An alarm or a report can arrive between two ticks.
             let now = max(context.date, store.minute)
             VStack(alignment: .leading, spacing: 0) {
-                if let alarm = store.ringing { RingingBanner(alarm: alarm).padding([.horizontal, .top], 14) }
+                if !store.ringing.isEmpty { RingingBanners(alarms: store.ringing).padding([.horizontal, .top], 14) }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let copy = store.keptSettings { KeptSettingsMessage(copy: copy) }
@@ -204,18 +204,32 @@ private struct FooterLabelStyle: LabelStyle {
     }
 }
 
+/// Every alarm that rings has its own buttons. More than three would push the rest of the panel away.
+private struct RingingBanners: View {
+    let alarms: [PlannedAlarm]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(alarms.prefix(3)) { RingingBanner(alarm: $0, isFirst: $0.id == alarms[0].id) }
+            if alarms.count > 3 { Text(Format.waiting(alarms.count - 3)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) }
+        }
+    }
+}
+
 private struct RingingBanner: View {
     @Environment(AppStore.self) private var store
     let alarm: PlannedAlarm
+    let isFirst: Bool
 
     var body: some View {
         HStack {
-            Label(alarm.title, systemImage: "bell.and.waves.left.and.right.fill").fontWeight(.semibold)
+            Label { Text(alarm.title).lineLimit(2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
+                .fontWeight(.semibold)
             Spacer()
             Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.snooze(alarm) }.fixedSize()
-            Button("Stop") { store.stopRinging() }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+            Button("Stop") { store.stop(alarm) }
+                .buttonStyle(.borderedProminent).fixedSize()
+                .keyboardShortcut(isFirst ? .defaultAction : nil)
         }
         .padding(10)
         .background(.orange.opacity(0.2), in: .rect(cornerRadius: 8))

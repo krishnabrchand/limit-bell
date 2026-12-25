@@ -115,6 +115,16 @@ enum Format {
         date.formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 
+    /// For the alarms behind the one that is shown.
+    static func waiting(_ count: Int) -> String {
+        count == 1 ? "1 more alarm is waiting" : "\(count) more alarms are waiting"
+    }
+
+    /// A long name must not fill the menu bar.
+    static func shortened(_ name: String, to length: Int = 30) -> String {
+        name.count > length ? name.prefix(length - 1).trimmingCharacters(in: .whitespaces) + "…" : name
+    }
+
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
     /// Time alone for today, otherwise weekday and time; the date too when a week or more away.

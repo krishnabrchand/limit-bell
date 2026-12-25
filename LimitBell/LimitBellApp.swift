@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(textUndone), name: name, object: nil)
+        }
         #if DEBUG
         if let folder = UserDefaults.standard.string(forKey: "snapshots") {
             Snapshots.write(to: URL(filePath: folder))
@@ -66,15 +69,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.notifications.activate()
         store.start()
     }
+
+    /// Undo and redo change the text in a field without telling SwiftUI, and the other text would stay saved.
+    @objc private func textUndone(_ notification: Notification) {
+        NSApp.windows.compactMap { $0.firstResponder as? NSTextView }
+            .first { $0.undoManager === notification.object as? UndoManager }?.didChangeText()
+    }
 }
 
 private struct MenuBarLabel: View {
     let store: AppStore
 
     var body: some View {
-        if let alarm = store.ringing {
+        if let alarm = store.ringing.first {
             Image(systemName: "bell.and.waves.left.and.right.fill")
-            Text(alarm.title)
+            Text(Format.shortened(alarm.title) + (store.ringing.count > 1 ? " +\(store.ringing.count - 1)" : ""))
         } else {
             Image(systemName: "bell.badge").accessibilityLabel("LimitBell")
             if let text = store.menuBarText { Text(text).monospacedDigit() }
