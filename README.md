@@ -1,0 +1,753 @@
+# LimitBell
+
+LimitBell is a small Mac app that shows how much of your AI plan you have used. It works with Claude, Codex, ChatGPT and Gemini. It also shows when your limits start again, and it can ring an alarm at that time. You no longer have to guess, or open each service to check.
+
+<img src="docs/images/panel-one-account.png" alt="The LimitBell panel with one Claude account: two usage bars, reset times, and alarms" width="340">
+
+## Contents
+
+1. [Words used in this guide](#1-words-used-in-this-guide)
+2. [What you see](#2-what-you-see)
+3. [How it works](#3-how-it-works)
+4. [What you need](#4-what-you-need)
+5. [Install, update and uninstall](#5-install-update-and-uninstall)
+6. [First setup](#6-first-setup)
+7. [Everyday use](#7-everyday-use)
+8. [Several accounts at one provider](#8-several-accounts-at-one-provider)
+9. [Plans with only a weekly limit, or with no limits](#9-plans-with-only-a-weekly-limit-or-with-no-limits)
+10. [Problems and questions](#10-problems-and-questions)
+11. [Known limits of the app](#11-known-limits-of-the-app)
+12. [For developers](#12-for-developers)
+
+**New here?** Read [section 5](#5-install-update-and-uninstall) to install the app, then [section 6](#6-first-setup) to set it up.
+
+## 1. Words used in this guide
+
+| Word | Meaning |
+| --- | --- |
+| Provider | The company service that you use: Claude, Codex, ChatGPT or Gemini |
+| Plan | What you pay for (or get for free) at a provider, for example Pro or Team |
+| 5-hour limit | How much you can use in a period of five hours |
+| Weekly limit | How much you can use in one week |
+| Reset | The moment when a limit starts again from 0% |
+| Menu bar | The thin bar at the top of the Mac screen, with the clock |
+| Panel | The small window that opens when you click LimitBell in the menu bar |
+| Account | One login at one provider. LimitBell can show several |
+| Claude Code | A tool from Anthropic that you use in Terminal. LimitBell gets the Claude numbers from it |
+| Codex | A tool from OpenAI, also inside the ChatGPT app. LimitBell gets the Codex and ChatGPT numbers from it |
+| Status line | A line of text at the bottom of Claude Code. You can connect it to LimitBell, but you do not have to |
+| Token | A small unit that AI services use to count usage. LimitBell's Settings say "It uses no tokens". This means that checking your numbers does not use up your limit |
+| Terminal | An app on every Mac where you type commands. To open it, press Command-Space, type `Terminal`, and press Return |
+| `~` | A short way to write your own home folder |
+
+## 2. What you see
+
+### In the menu bar
+
+You see a bell and a number, for example **76%**. This means that you have **used** 76% of your 5-hour limit, so 24% is left. If your plan has only a weekly limit, the number is for the week.
+
+If you see only the bell, there is no number to show now. Click the bell to see why. Another reason can be that the account is not turned on for the menu bar. See [Choose the accounts in the menu bar](#choose-the-accounts-in-the-menu-bar).
+
+While LimitBell rings, the name of the alarm replaces the number until you click **Stop** or **Snooze**.
+
+LimitBell has no icon in the Dock and no main window. The bell is the app.
+
+### In the panel
+
+Click the bell to open the panel. Each account has its own card.
+
+<img src="docs/images/panel-several-accounts.png" alt="The panel with four accounts: Claude, Codex, ChatGPT and Gemini" width="340">
+
+- **The bar and the percentage** show how much you have used. The bar changes to orange at 70% and to red at 90%. (The pictures in this guide show all bars in gray.)
+- **The time** on the right shows how long it is until the reset. `2h 14m` means 2 hours and 14 minutes.
+- **A small bell** means that a reset alarm is on.
+- **The small word** next to the name, such as Team or Pro, is your plan.
+- **An orange triangle** means old data: the numbers are more than 30 minutes old.
+
+If you have more than one account, click the top line of a card (the name or the arrow) to open it. Click the top line again to close it. The rest of the card does not open it. An open card shows the alarms, the **Adjust** button, and when the numbers were last updated. If you have only one account, its card is always open.
+
+At the bottom of the panel you find **Add account**, a gear for **Settings**, and a power button to **quit LimitBell**.
+
+## 3. How it works
+
+LimitBell does not sign in to your accounts. It asks a tool that is already on your Mac, and that tool uses its own login.
+
+```text
+   Anthropic              OpenAI
+       |                     |
+       v                     v
+  Claude Code tool       Codex tool              You
+  (for Claude)           (for Codex, ChatGPT)    (for Gemini)
+       |                     |                     |
+       |  used % and         |  used % and         |  reset
+       |  reset time         |  reset time         |  time
+       v                     v                     v
+  +-------------------------------------------------------+
+  |               LimitBell, on your Mac                  |
+  +-------------------------------------------------------+
+       |                     |                     |
+       v                     v                     v
+  Menu bar number          Panel                Alarms
+```
+
+| Provider | Where the numbers come from |
+| --- | --- |
+| Claude | The Claude Code tool on your Mac. LimitBell asks it for your limits. It sends no message, so it does not use up your limit |
+| Codex | The Codex tool on your Mac |
+| ChatGPT | The same Codex tool. OpenAI is moving ChatGPT and Codex to [one shared allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) on Plus, Pro and Business plans. Quick text chats do not count |
+| Gemini | You. Google offers no official way for other apps to read the usage, so you set the reset times yourself |
+
+**How often it checks.** LimitBell asks every 10 minutes. It also asks when you open the panel, if the last check was a minute or more ago. After a reset time has passed, it asks about once a minute until it gets the new numbers.
+
+**Your privacy.**
+
+- LimitBell never reads your passwords or the saved logins of the tools.
+- LimitBell has no server and makes no internet connections itself. Only the tools contact their own provider.
+- Your settings, alarms and last numbers stay on your Mac. See [where LimitBell keeps its data](#where-limitbell-keeps-its-data).
+
+**Is this official?** LimitBell is not made by Anthropic, OpenAI or Google. Anthropic marks the request that LimitBell uses as experimental, so an update of Claude Code can break it. Anthropic's documentation does not say whether other apps may read the limits in this way.
+
+## 4. What you need
+
+You need a Mac with **macOS 14 or later**. It can have an Apple chip or an Intel chip.
+
+You also need this for each provider:
+
+| Provider | What you need |
+| --- | --- |
+| Claude | The **Claude Code** command-line tool, signed in with your Claude plan. The Claude desktop app alone is not enough, because LimitBell cannot use its login |
+| Codex | The **Codex** tool **or** the ChatGPT app (it has the Codex tool inside), signed in |
+| ChatGPT | The same as for Codex |
+| Gemini | Nothing |
+
+A *command-line tool* is a program that you use in Terminal. [Section 6](#6-first-setup) shows each step.
+
+## 5. Install, update and uninstall
+
+### Install from a zip file
+
+Use these steps if someone sent you `LimitBell.zip`. Only open it if you know and trust the person who sent it.
+
+1. Double-click `LimitBell.zip`. The app **LimitBell** appears next to it. Safari can do this by itself. If you see the app **LimitBell** in your Downloads folder, go to step 2.
+2. Drag **LimitBell** into your **Applications** folder.
+3. Double-click **LimitBell**. The first time, macOS stops it and shows a warning, because the app is not registered with Apple. This is expected.
+4. In the warning, click **Done**. Do **not** click **Move to Trash**. (An older macOS can show **Cancel** instead of **Done**.)
+5. Open **System Settings > Privacy & Security** and scroll down to **Security**.
+6. Next to the message about LimitBell, click **Open Anyway**. You see this button for about one hour after step 3. If it is gone, do step 3 again.
+7. macOS asks one more time. Click **Open**, or **Open Anyway** if the button has that name. Enter your Mac password if macOS asks for it.
+8. Look for the bell in the menu bar, at the top right of the screen.
+
+You do this only once for each copy that you download. Apple explains the same steps in [Safely open apps on your Mac](https://support.apple.com/en-us/102445). On a work Mac, your company can block this. Then ask your IT support.
+
+Now go to [First setup](#6-first-setup).
+
+### Install from the build folder
+
+Use these steps if you have the project and build the app yourself.
+
+1. If LimitBell is running, click the bell and then the power button to quit it.
+2. Build the app. See [Build](#build).
+3. Show the finished app in Finder. Run this in the project folder:
+
+   ```bash
+   open build/Release/Build/Products/Release
+   ```
+
+4. Drag **LimitBell** into **Applications**. If macOS asks, choose **Replace**.
+5. Open LimitBell from **Applications**. If it is new for you, go to [First setup](#6-first-setup).
+
+Always use the copy in Applications. The copy in the build folder uses the same settings, so do not run both at the same time.
+
+### Update
+
+LimitBell does not update itself. When you get a new zip:
+
+1. Click the bell, then the power button, to quit LimitBell.
+2. Double-click the new zip.
+3. Drag the new **LimitBell** into **Applications** and choose **Replace**.
+4. Open it. Do the **Open Anyway** steps again if macOS asks.
+
+Your accounts, times and alarms stay.
+
+### Uninstall
+
+Do the steps in this order.
+
+1. **Disconnect the status line**, if you connected it. Open **Settings > Accounts**, select each Claude account, and click **Disconnect** next to **Status line (optional)**. This gives Claude Code its old setting back. If you never clicked **Connect**, skip this step. If you do not see the row, see [The status line row is missing](#the-status-line-row-is-missing).
+2. In **Settings > General**, turn off **Open at login**.
+3. Click the bell, then the power button, to quit LimitBell.
+4. Move **LimitBell** from Applications to the Trash.
+5. If you also want to delete your accounts, alarms and saved numbers, run these two commands in Terminal, one at a time. See [How to use Terminal](#how-to-use-terminal). You cannot undo this.
+
+   ```bash
+   defaults delete app.limitbell.LimitBell
+   ```
+
+   ```bash
+   rm -r ~/Library/Application\ Support/LimitBell
+   ```
+
+Did you delete the app before step 1? Install it again, click **Disconnect**, and then uninstall it.
+
+If you connected the status line, the backups of your Claude Code settings stay in `~/.claude`, or in the folder of the second login. They do no harm. The table below shows their names.
+
+### Where LimitBell keeps its data
+
+| Place | What is in it |
+| --- | --- |
+| `~/Library/Preferences/app.limitbell.LimitBell.plist` | Your accounts, reset times, alarms, choices, and the last numbers |
+| `~/Library/Application Support/LimitBell/` | An empty work folder for Claude Code, and the files for the optional status line |
+| `~/Library/Application Support/LimitBell/unreadable-settings-<date>.json` | Only if LimitBell could not read your settings: a copy of them. See [the question about lost accounts](#questions) |
+| `~/.claude/settings.json.limitbell-<date>.bak` | Backups of your Claude Code settings. LimitBell makes one each time you connect or disconnect the status line. For a second login they are in that login's folder |
+
+## 6. First setup
+
+When you open LimitBell for the first time, it already has one Claude account. If you do not use Claude, add your own provider with the steps below, and then [remove the Claude account](#remove-an-account).
+
+The menu bar shows a number only for accounts where **Show in the menu bar** is on. It is on for the first account, but **off** for accounts that you add later. The steps below tell you when to turn it on.
+
+### How to use Terminal
+
+For Claude, Codex and ChatGPT you need Terminal for a few minutes. You do not have to know any commands.
+
+1. Press Command-Space, type `Terminal`, and press Return. A window with text opens.
+2. Copy one command from this guide. Copy only the command itself, not the words around it.
+3. Click the Terminal window, press Command-V to paste, and press Return.
+4. Wait until the command has finished. Then do the same with the next command. If Claude Code opens, answer its questions on the screen.
+5. When you have signed in and you see the numbers in LimitBell, you can close the Terminal window. If macOS asks about running processes, click **Terminate**.
+
+Is this your first time with Terminal? Anthropic has a short [terminal guide for new users](https://code.claude.com/docs/en/terminal-guide). It also shows how to install Claude Code. Follow the Terminal steps there. The desktop app on that page is not enough for LimitBell.
+
+### Claude
+
+1. Open Terminal. See [How to use Terminal](#how-to-use-terminal).
+2. Check if Claude Code is installed. Copy this command, paste it, and press Return:
+
+   ```bash
+   claude --version
+   ```
+
+   If you see a version number, go to step 4. If you see `command not found`, do step 3.
+3. Install Claude Code. If you are new to Terminal, follow the [terminal guide for new users](https://code.claude.com/docs/en/terminal-guide). There is also a [setup page with more details](https://code.claude.com/docs/en/setup). Then open a new Terminal window.
+4. Start Claude Code:
+
+   ```bash
+   claude
+   ```
+
+5. Sign in with the account that has your Claude plan. If it does not ask you to sign in, you may be signed in already. To sign in again, type `/login` and press Return.
+6. To leave Claude Code, type `exit` and press Return. Then you can close the Terminal window.
+7. Click the bell in the menu bar. The numbers appear after a few seconds. If you still see an old message, wait one minute, then close and open the panel.
+
+### Codex
+
+1. Install the Codex tool with [OpenAI's guide](https://learn.chatgpt.com/docs/codex/cli). Or install the ChatGPT app in your Applications folder, because it has the Codex tool inside.
+2. Open Terminal and sign in with one of these commands. Copy it, paste it, and press Return. See [How to use Terminal](#how-to-use-terminal). Your browser opens for the sign-in. After that, you can close the Terminal window.
+
+   If you installed the Codex tool:
+
+   ```bash
+   codex login
+   ```
+
+   If you have only the ChatGPT app:
+
+   ```bash
+   /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex login
+   ```
+
+3. Click the bell, then **Add account > Codex**. The Settings window opens with the new account.
+4. Turn on **Show in the menu bar**. If you skip this step, the menu bar does not show Codex.
+5. Click the bell again to see the numbers.
+
+### ChatGPT
+
+1. Do steps 1 and 2 for [Codex](#codex). Sign in with your ChatGPT account.
+2. Click the bell, then **Add account > ChatGPT**. The Settings window opens with the new account.
+3. Turn on **Show in the menu bar**. If you skip this step, the menu bar does not show ChatGPT.
+4. Click the bell again to see the numbers.
+
+If you use the same login for ChatGPT and Codex, both cards show the same numbers. One of them is enough.
+
+### Gemini
+
+1. Click the bell, then **Add account > Gemini**.
+2. Click the bell again. Click the top line of the Gemini card (the name or the arrow) to open it.
+3. Set the reset times with **Adjust**. See [Set a reset time yourself](#set-a-reset-time-yourself).
+
+LimitBell shows the time until the reset for Gemini, but no percentage. To see Gemini in the menu bar:
+
+1. In **Settings > Accounts**, select Gemini and turn on **Show in the menu bar**.
+2. In **Settings > General**, set **Show** to **Time until reset** or **Usage and time**. With **Usage**, Gemini shows nothing.
+
+### Optional: the Claude status line
+
+You do not need this. It is a second way to get the Claude numbers, and a backup if the normal way stops working. [Anthropic says](https://code.claude.com/docs/en/statusline) that Claude Code gives these numbers only on Pro, Max and Ultra plans. On other plans, such as Team, the status line may bring no numbers.
+
+The *status line* is a line of text at the bottom of Claude Code in Terminal. If you connect it, LimitBell also gets new numbers after each reply in Terminal. It saves only the limits, not your messages.
+
+1. Open **Settings > Accounts** and select your Claude account.
+2. Next to **Status line (optional)**, click **Connect**. If you do not see this row, see [The status line row is missing](#the-status-line-row-is-missing).
+
+This changes the file `settings.json` of Claude Code. LimitBell makes a backup next to it first. **Disconnect** puts the old setting back.
+
+If you already have a status line, it keeps working and looks the same. If you do not have one, Claude Code now shows your usage at the bottom, for example `5h 24%  week 41%`, if your plan gives these numbers.
+
+## 7. Everyday use
+
+To open Settings, click the bell and then the gear. Settings has two pages: **Accounts** and **General**. You change the page with the two buttons at the top of the Settings window. The pictures in this guide do not show these buttons.
+
+### Set a reset time yourself
+
+This works for every provider.
+
+<img src="docs/images/adjust-reset-time.png" alt="Two Adjust boxes: the upper one for the 5-hour limit, the lower one for the weekly limit" width="322">
+
+*Above: the 5-hour limit. Below: the weekly limit.*
+
+1. Click the bell. If you have several accounts, click the top line of the card (the name or the arrow) to open it.
+2. Click **Adjust** next to the limit.
+3. Turn on **Set the reset time myself**.
+4. Do one of these:
+   - **Exact time:** choose the time. For the weekly limit, also choose the day.
+   - **Time left:** under **Or enter the time left**, type the days, hours and minutes, and click **Set**.
+5. Click **Done**.
+
+Good to know:
+
+- A time that you set shows **(set by you)**. It replaces the time from the provider until you turn off **Set the reset time myself**.
+- A weekly time repeats every week. A 5-hour time is for one reset only, so set it again for the next one.
+
+### Turn on a reset alarm
+
+1. Click the bell. If you have several accounts, click the top line of the card (the name or the arrow) to open it.
+2. Turn on **Alarm** under the 5-hour limit or the weekly limit.
+3. Choose when it rings: **At the reset**, or **5**, **10**, **15**, **30** or **60 min before**.
+4. For another time, choose **Custom** and enter the time before the reset. The 5-hour limit has hours and minutes. The weekly limit also has days.
+
+If macOS asks to show notifications, click **Allow**. The alarm stays on for later resets too, when LimitBell knows the new time.
+
+### Add your own alarm
+
+You can set an alarm for anything, not only for resets.
+
+<img src="docs/images/own-alarm.png" alt="The panel with the form of an own alarm open: name, description, date and time, and Repeat" width="340">
+
+1. In the panel, click **+** next to **My alarms**.
+2. Type a **Name**.
+3. If you want, type a **Description (optional)**. For example, write what you have to do. Press Return to start a new line. You see this text when the alarm rings.
+4. Choose the date and time.
+5. Next to **Repeat**, choose **Never**, **Daily** or **Weekly**.
+6. Click **Done**.
+
+The list shows the description below the time. If it is long, you see only the beginning. Click **Edit** to read or change all of it.
+
+Use the switch to turn an alarm on or off. To delete it, click **Edit** and then **Delete**. An alarm that does not repeat turns itself off after it rings.
+
+### When an alarm rings
+
+If macOS allows notifications for LimitBell, you get a normal notification. If not, LimitBell opens this small window at the top right of the screen:
+
+<img src="docs/images/alarm-window.png" alt="The alarm window with the name Weekly report, a description, and the buttons Stop and Snooze 10m" width="380">
+
+The text tells you which alarm it is:
+
+- **5-hour limit reset** and **Your usage is available again.** mean that you can continue to work.
+- **resets in 10m** and **Reset:** with a time mean that the reset comes soon.
+- **The name of your own alarm**, with your description below it. If you did not write a description, you see **LimitBell alarm** there.
+
+If a description is long, scroll in the window to read all of it.
+
+Then click one of the two buttons:
+
+- **Stop** ends the alarm.
+- **Snooze** makes it quiet now and lets it ring again later. The button shows how long it waits, for example **Snooze 10m**.
+
+Until you click, the menu bar shows the name of the alarm instead of the number.
+
+A snoozed alarm is at the top of the panel, with the time when it rings again. If you do not need it any more, click **Cancel** there. You can snooze an alarm as often as you like. To change how long it waits, see [Snooze length](#change-the-menu-bar-the-sound-and-the-start).
+
+The sound plays once. If you want it to repeat until you react, turn on **Settings > General > Ring until I stop it**. This works only while LimitBell is running. You can then stop or snooze it in the alarm window, in the panel, or on the notification.
+
+**Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake.
+
+### Change the menu bar, the sound, and the start
+
+<img src="docs/images/settings-general.png" alt="The General page in Settings: Show, Open at login, Sound, Ring until I stop it, and Snooze length" width="560">
+
+All of these are in **Settings > General**.
+
+**Show** changes the text next to the bell:
+
+| Choice | Example |
+| --- | --- |
+| **Usage** | 76% |
+| **Time until reset** | 2h 14m |
+| **Usage and time** | 76% · 2h 14m |
+| **Icon only** | Only the bell |
+
+**Open at login** starts LimitBell when you start your Mac and log in.
+
+**Sound** changes the alarm sound. LimitBell plays the sound when you choose it.
+
+**Snooze length** is the time that a snoozed alarm waits. Type the minutes, from 1 to 300 (5 hours), or use the small arrows. At the start it is 10 minutes. It is the same for all alarms.
+
+### Choose the accounts in the menu bar
+
+1. Open **Settings > Accounts** and select an account.
+2. Turn **Show in the menu bar** on or off.
+
+This is on for the first account, and off for accounts that you add later. (If your list is empty, it is on for the next account that you add.) So if you remove the first account, turn it on for another one. If you do not, you see only the bell.
+
+With two or more accounts in the menu bar, each number has a name, for example `Work 76%   Private 41%`. Give each account a different name, or you cannot tell them apart.
+
+### Rename, sort or remove accounts
+
+- **Rename:** in **Settings > Accounts**, select the account and type a **Name**, for example Work or Private.
+- **Sort:** drag the accounts up or down in the list.
+
+#### Remove an account
+
+1. Click the bell. If you have several accounts, click the top line of the card (the name or the arrow) to open it.
+2. Click **Remove account**.
+3. The card asks **Remove this account and its alarms?** Click **Remove**.
+
+LimitBell forgets the times and reset alarms of this account. If the status line was connected, LimitBell disconnects it. Your real account at the provider does not change.
+
+## 8. Several accounts at one provider
+
+You can have, for example, a Claude account for work and a private one.
+
+**Each login needs its own folder.** Claude Code and Codex keep one login in one folder. The normal folders are `~/.claude` and `~/.codex`. If you sign in with another account in the same folder, it replaces the first login. So you make a second folder for the second login.
+
+### Step 1: make the folder and sign in
+
+Open Terminal. Copy the command for your provider, paste it, and press Return. See [How to use Terminal](#how-to-use-terminal). When you have signed in, you can close the Terminal window.
+
+For a second **Claude** login (then sign in with the second account):
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-work claude
+```
+
+For a second **Codex** or **ChatGPT** login:
+
+```bash
+mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login
+```
+
+If you have only the ChatGPT app:
+
+```bash
+mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex login
+```
+
+You can use another name instead of `.claude-work` or `.codex-work`.
+
+### Step 2: choose the folder in LimitBell
+
+<img src="docs/images/settings-accounts.png" alt="The Accounts page in Settings with a Codex account that uses its own folder" width="560">
+
+1. Click the bell, then **Add account**, and choose the provider. The Settings window opens.
+2. Type a **Name**, for example Work. LimitBell calls the second account **Account 2** until you change it.
+   You may see an orange text that says that another account **already uses this login**. This is normal. It goes away when you choose the new folder in the next steps.
+3. Next to **Account folder**, click **Choose…**.
+4. Open your home folder and select the new folder, for example `.claude-work`. A name that starts with a dot is normally hidden, but this window shows it.
+5. If you want this account in the menu bar, turn on **Show in the menu bar**.
+6. Click the bell to see the numbers.
+
+### Step 3: use the right login when you work
+
+The normal command always uses the first login. To work with the second one in Terminal, add the folder each time:
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-work claude
+```
+
+```bash
+CODEX_HOME=~/.codex-work codex
+```
+
+### Common mistakes
+
+| Mistake | What happens | What to do |
+| --- | --- | --- |
+| Two accounts of one provider use the same folder | Only the first account in the list shows numbers. The other card says that it has no login of its own | Do steps 1 and 2 above |
+| You choose the data folder of a desktop app, such as the Claude app | LimitBell says **This folder does not work** | Choose a folder that you made in Terminal |
+| You sign in with another account in the same folder | The card can show numbers of the old account for a while | Click **Clear saved usage** in **Settings > Accounts** |
+
+A Codex account and a ChatGPT account can use the same folder. They then show the same numbers.
+
+## 9. Plans with only a weekly limit, or with no limits
+
+You normally do not have to do anything. LimitBell shows the limits that the provider reports.
+
+- **Only a weekly limit:** the card shows only the week, and the menu bar shows the weekly number. For example, OpenAI says that ChatGPT Pro and Business Premium have only a weekly limit (December 2026).
+- **No limits:** the card says **This plan reports no limits.**
+
+You can also choose it yourself in **Settings > Accounts > Limits on this plan**:
+
+| Choice | What LimitBell shows |
+| --- | --- |
+| **As reported** | What the provider reports. Accounts where you set the times yourself have **5-hour and weekly** here instead |
+| **Weekly only** | Only the weekly limit. Useful for Gemini, if your plan has no 5-hour limit |
+| **No limits** | No bars and no reset alarms. LimitBell stops asking for this account |
+
+## 10. Problems and questions
+
+### Try this first
+
+1. Read the message on the card, and find it in the tables below.
+2. After you fix something, wait one minute. Then close the panel and open it again. This makes LimitBell ask again.
+
+### Messages on an account card
+
+| Message | What it means and what to do |
+| --- | --- |
+| **Asking Claude Code…** or **Asking Codex…** | LimitBell waits for the first answer. This can take up to 30 seconds |
+| **Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.** | Install Claude Code. See [Claude](#claude). If it is installed, see [The tool is installed, but LimitBell does not find it](#the-tool-is-installed-but-limitbell-does-not-find-it) |
+| **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the main Applications folder. See [Codex](#codex) |
+| **Claude Code is not signed in with a Claude plan for this folder. Run “claude” in a terminal and sign in.** | Run `claude` in Terminal, type `/login`, and sign in with the account that has your plan. A login with an API key (a key for programmers, paid by use) has no plan limits. For a second account, use the command with its folder. See [section 8](#8-several-accounts-at-one-provider) |
+| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again after 10 minutes, or when you open the panel |
+| **Codex reported no limits for this account.** | Codex answered without limits. Check that you signed in with your ChatGPT account. If your plan has no limits, choose **No limits** in **Settings > Accounts** |
+| **Claude Code did not answer. Update Claude Code and make sure that you are signed in.** (or the same with **Codex**) | The tool stopped, or needed more than 30 seconds. Update the tool, sign in, and try again |
+| **Claude Code stopped before it answered.** (or **Codex**) | The tool closed too early. Start it once in Terminal to see if it shows an error, then update it |
+| **Claude Code sent an answer that LimitBell does not understand.** (or **Codex**) | The tool has probably changed. Look for a new version of LimitBell. Until then, set the times yourself. For Claude, you can also connect the [status line](#optional-the-claude-status-line) |
+| **Claude Code: …** or **Codex: …** and a text | The text after the colon comes from the tool itself. It often says that you must sign in |
+| **The folder … does not exist.** | The login folder is missing. Sign in again to make it, or choose another folder in **Settings > Accounts** |
+| **“…” is the data folder of a desktop app, not of a command-line login. Use the default folder, or one that you made in a terminal.** | Click **Default** in **Settings > Accounts**, or choose the right folder. See [section 8](#8-several-accounts-at-one-provider) |
+| **This account has no login of its own yet. It would only repeat the numbers of “…”.** | Two accounts use the same folder. Click **Set up login…** and follow [section 8](#8-several-accounts-at-one-provider). If this plan has no limits, click **Plan has no limits** |
+| **No limits on this plan.** | You chose **No limits** for this account |
+| **This plan reports no limits.** | The tool answered, and your plan has no limits to show |
+| **Old data, updated … ago**, or an orange triangle | The numbers are more than 30 minutes old. Open the panel to ask again. If it stays, look for another message on the card |
+| **Claude Code's settings.json is not valid JSON. LimitBell did not change it.** | This can come after you click **Connect** or **Disconnect**. The settings file of Claude Code has an error in its text. Correct the file, or ask someone technical |
+| **Add an account to see its limits.** | You removed all accounts. Click **Add account** |
+
+If you see another message, it comes from macOS. Start the tool once in Terminal to check that it works.
+
+### Messages about reset times
+
+| Message | What it means and what to do |
+| --- | --- |
+| **Reset time not set**, or **not set** | LimitBell does not know the time. Wait for the first answer, or set it with **Adjust** |
+| **Starts with your next message**, or **ready** | No 5-hour or weekly period is running now. The next one starts when you use the service |
+| **Reset** and a time in the past, or **reset** | This limit has reset. LimitBell waits for new numbers. If you set a 5-hour time yourself, set the next one |
+
+### Messages about alarms
+
+| Message | What it means and what to do |
+| --- | --- |
+| **This alarm cannot ring yet, because the reset time is not known. Click Adjust to set it.** | Set the time with **Adjust**, or wait until the provider reports it |
+| **The alarm is ready. It gets its time when the next window starts.** | Nothing to do. *Window* here means the next 5-hour or weekly period |
+| **That time has passed for this reset. The alarm waits for the next one.** | For example, you chose 60 minutes before, but only 20 minutes are left. Choose a shorter time, or wait for the next reset |
+| **Notifications are off. Alarms open a LimitBell window instead, and only while LimitBell is running.** | Alarms still work, but keep LimitBell open. You can click **Notification settings** and allow LimitBell there. macOS can refuse this for the current version. See [section 11](#11-known-limits-of-the-app) |
+
+### Messages in Settings
+
+| Message | What it means and what to do |
+| --- | --- |
+| **“…” already uses this login. To add another one, run this in a terminal…** | Another account uses this folder. This is normal for a new second account, until you choose its own folder. Copy the command below the message, run it in Terminal, sign in, and choose the new folder |
+| **This folder does not work** | You chose the data folder of a desktop app. Choose a folder that you made in Terminal |
+| Status line: **Not connected** | Normal. The status line is optional |
+| Status line: **Connected** | The status line is set up. If your plan supports it, new numbers also come after each reply in Terminal |
+| Status line: **Folder not found** | The login folder does not exist. Sign in first, or choose another folder |
+| Status line: **settings.json is not valid** | The settings file of Claude Code has an error in its text. LimitBell does not touch it. Correct the file, or ask someone technical |
+| **Claude Code's settings.json is not valid JSON. LimitBell did not change it.** | The same problem as above |
+| **You already have a status line. LimitBell keeps it: …** | Information only. Your own status line keeps working if you connect |
+| **“disableAllHooks” is on in these Claude Code settings. It also turns off the status line, so no usage arrives.** | The status line cannot work with this Claude Code setting. The normal way to get numbers still works. Turn the setting off, or click **Disconnect** next to **Status line (optional)** |
+| **Allow LimitBell in System Settings > General > Login Items.** | macOS needs your permission for **Open at login**. Turn LimitBell on there |
+| **LimitBell shows no bars and rings no reset alarms for this account.** | You chose **No limits** for this account |
+| **Google offers no official way for other apps to read Gemini usage…** | Set the Gemini times with **Adjust** in the panel |
+| **No account selected** | Click an account in the list, or **Add account** |
+| **LimitBell forgets its times and alarms. Your account at … does not change.** | LimitBell asks this before it removes an account. Click **Remove** if you are sure |
+
+### The status line row is missing
+
+The row **Status line (optional)** is only for Claude accounts. LimitBell hides it when it does not read the usage by itself. The status line can still be connected then. To see the row again:
+
+1. Open **Settings > Accounts** and select the Claude account.
+2. If **Limits on this plan** is set to **No limits**, choose the first option in that list.
+3. Turn on **Read usage automatically**.
+
+The row appears, and you can click **Disconnect**. After that, you can change the settings back.
+
+### The tool is installed, but LimitBell does not find it
+
+LimitBell looks only in the usual places. To see where your tool is, run one of these in Terminal:
+
+```bash
+which claude
+```
+
+```bash
+which codex
+```
+
+LimitBell looks in these folders for both tools: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.npm-global/bin`, `~/.bun/bin` and `~/.volta/bin`. It also looks in `~/.claude/local` for Claude Code, and inside the ChatGPT app for Codex. If your tool is somewhere else, install it again with the normal installer of the provider.
+
+### Questions
+
+**I opened LimitBell, but nothing happens.**
+Look for the bell at the top right of the screen. The app has no window of its own. If your menu bar is full, macOS can hide the bell. Quit some other menu bar apps, and look again.
+
+**I see the bell, but no number.**
+Open the panel and read the card. Other reasons: the limit has just reset, **Show** is set to **Icon only**, or **Show in the menu bar** is off for the account. It is off for every account that you add later. See [Choose the accounts in the menu bar](#choose-the-accounts-in-the-menu-bar).
+
+**Does LimitBell use up my limit?**
+No. It sends no message to Claude or ChatGPT. It only asks for the numbers.
+
+**The number is different from the one at my provider.**
+The number can be up to 10 minutes old. Open the panel to ask again. Also check that the tool uses the same login. In Claude Code, type `/usage` to compare. For ChatGPT, look in **Settings > Usage**. That page can show how much is *left*, but LimitBell shows how much is *used*.
+
+**My alarm did not ring.**
+Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late.
+
+**My accounts and alarms are gone.**
+This can happen if LimitBell cannot read its saved settings, for example after you go back to an older version. It then starts with new settings, but it first keeps a copy of the old ones. The panel shows the message "LimitBell could not read your settings" until you click **OK**. Click **Show the copy** to see the copy in Finder. If you already clicked **OK**, open Finder, press Shift-Command-G, paste `~/Library/Application Support/LimitBell`, and press Return. Look for a file with the name `unreadable-settings` and a date. If there is no **Show the copy** button and no such file, the old settings are kept inside the app's preferences. LimitBell does not load the copy by itself. Your alarm names and times are in it, so do not delete it, and ask the person who gave you LimitBell for help.
+
+**Can I turn off the automatic reading?**
+Yes. Turn off **Read usage automatically** in **Settings > Accounts**, and set the times yourself.
+
+**Can other people see my numbers?**
+LimitBell does not send them to anyone.
+
+## 11. Known limits of the app
+
+- **It depends on other tools.** An update of Claude Code or Codex can stop the numbers until LimitBell is updated.
+- **Gemini is manual.** You set the times, and there is no percentage.
+- **Notifications may not work.** This version is not signed with an Apple developer account. In a test, macOS refused notifications for it. Alarms then open a LimitBell window, and ring only while the app is running. A proper signature probably fixes this, but that is not confirmed.
+- **A sleeping Mac does not ring.** If notifications are off and an alarm is more than one hour late, LimitBell skips it.
+- **macOS blocks a downloaded copy the first time.** See [Install from a zip file](#install-from-a-zip-file).
+- **There is no automatic update.** You replace the app yourself.
+- **The backup for Claude does not work for every plan.** See [the Claude status line](#optional-the-claude-status-line).
+- **The Claude desktop app is not enough.** LimitBell cannot use its login.
+- **Not everything was tested with real accounts.** Plans with only a weekly limit and free plans were tested with sample data only.
+
+## 12. For developers
+
+This part is for people who want to build or change the app. LimitBell is written in Swift and SwiftUI. It uses no other packages.
+
+### Build
+
+You need Xcode. The last build was made with Xcode 27.3. The project uses Swift 6.2 settings, so use Xcode 26 or later. Run all commands in the project folder.
+
+To work on the app, open `LimitBell.xcodeproj` in Xcode and press Run. Quit your installed copy first, because both use the same settings.
+
+To build the finished app, quit LimitBell if it runs from the build folder, and then:
+
+```bash
+xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -configuration Release -derivedDataPath build/Release build
+```
+
+The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on Apple silicon and on Intel.
+
+### Test
+
+```bash
+xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
+```
+
+There are 39 tests in 9 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+
+### Make the zip
+
+1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0) in the build settings.
+2. Build the finished app, as shown above.
+3. Make the zip:
+
+   ```bash
+   ditto -c -k --keepParent build/Release/Build/Products/Release/LimitBell.app ~/Desktop/LimitBell.zip
+   ```
+
+4. Send this guide too, because the zip contains only the app. See the next part.
+
+### Share this guide
+
+On most Macs, `README.md` opens as plain text without pictures. Do not send only this file. Choose one of these ways:
+
+- **One web page (best for most people).** This makes one file with the pictures inside. It opens in every browser. You need the free tool [pandoc](https://pandoc.org/installing.html). Run this in the project folder, and send `LimitBell-guide.html`:
+
+  ```bash
+  pandoc README.md -f gfm -s --embed-resources --metadata pagetitle="LimitBell" -o ~/Desktop/LimitBell-guide.html
+  ```
+
+- **The files.** Send `README.md` and the `docs` folder together, or the pictures are missing. The reader opens `README.md` in an app that can show Markdown (the format of this file). In the free app [Visual Studio Code](https://code.visualstudio.com/docs/languages/markdown), press Shift-Command-V to see it with pictures.
+
+### Code layout
+
+Xcode finds new files in these folders by itself.
+
+| File | What it does |
+| --- | --- |
+| **`Core/`** | **The logic, without any screens. The tests cover this folder** |
+| `Accounts.swift` | Providers, accounts and preferences, and accounts that share a folder |
+| `Usage.swift` | The two limits, usage numbers, merging of reports, and time formats |
+| `Alarms.swift` | Reset alarms, own alarms, times set by hand, and the alarm plan |
+| `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
+| `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
+| `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
+| `StatusLineBridge.swift` | Connects and disconnects the Claude Code status line. Contains the script for it |
+| **`LimitBell/`** | **The app** |
+| `LimitBellApp.swift` | Start of the app, menu bar text, and debug arguments |
+| `AppStore.swift` | Holds the state, asks the tools, plans and rings the alarms |
+| `PanelView.swift` | The panel |
+| `SettingsView.swift` | The Settings window |
+| `DurationField.swift` | The fields for days, hours and minutes |
+| `NotificationScheduler.swift` | Gives planned alarms to macOS |
+| `AlarmWindow.swift` | The window that replaces a notification |
+| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the number fields and the description field |
+| **`LimitBellTests/`** | **The tests** |
+
+The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline).
+
+### Debug arguments
+
+These work only in a Debug build. Make one first:
+
+```bash
+xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -configuration Debug -derivedDataPath build/Debug build
+```
+
+Each argument needs a full path. The app does its work, writes the result, and closes.
+
+| Argument | What it does |
+| --- | --- |
+| `-snapshots <folder>` | Draws the screens as pictures, with sample data only. The folder must exist. `result.txt` comes last and shows the results of some checks |
+| `-toolCheck <file>` | Asks the real Claude Code and Codex tools once, and writes the answers. The file then contains your real numbers |
+| `-notificationCheck <file>` | Asks macOS for permission to show notifications, waits 12 seconds, and writes the answer |
+
+For example, to make new pictures:
+
+```bash
+mkdir -p ~/Desktop/limitbell-pictures && open -n -g build/Debug/Build/Products/Debug/LimitBell.app --args -snapshots ~/Desktop/limitbell-pictures
+```
+
+Look at each picture before you share it. `settings-claude.png` shows the path of a temporary folder, and `panel.png` and `alarm-form-long.png` are longer than the panel, so their end is cut off. The pictures in `docs/images/` are:
+
+| In `docs/images/` | Made as |
+| --- | --- |
+| `panel-one-account.png` | `panel-one.png` |
+| `panel-several-accounts.png` | `panel-several.png` |
+| `adjust-reset-time.png` | `editors.png` |
+| `own-alarm.png` | `alarm-form-short.png` |
+| `alarm-window.png` | `alarm-window-short.png` |
+| `settings-accounts.png` | `settings-codex.png` |
+| `settings-general.png` | `settings-general.png` |
+
+### Signing
+
+The project signs the app only for local use ("Sign to Run Locally"). This is why macOS warns about a downloaded copy.
+
+To try notifications with a real signature, select the LimitBell target in Xcode, open **Signing & Capabilities**, and choose your team. This was not tried yet.
+
+### Notarizing
+
+*Notarizing* means that Apple checks the app and confirms it. A notarized app opens without the **Open Anyway** steps. You need a paid Apple Developer account. This was not tried for LimitBell yet. In short:
+
+1. Choose your team under **Signing & Capabilities**.
+2. Add the **Hardened Runtime** capability. Apple requires it, and this project does not have it yet.
+3. In Xcode, choose **Product > Archive**.
+4. In the window that opens, click **Distribute App** and choose **Direct Distribution**.
+5. When Apple has finished, export the app and make the zip from the exported app.
+
+Apple describes the details in [Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).

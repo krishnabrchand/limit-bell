@@ -1,0 +1,237 @@
+import Foundation
+import Testing
+
+let stockholm: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "Europe/Stockholm")!
+    return c
+}()
+func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
+    stockholm.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
+}
+
+@MainActor struct UsageTests {
+    let t = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func parsesWindowsThatMayBeMissing() {
+        let both = UsageSnapshot.parse(Data(#"{"captured_at":10,"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":100},"seven_day":{"used_percentage":41,"resets_at":200}}}"#.utf8))
+        #expect(both?.fiveHour?.usedPercentage == 23.5)
+        #expect(both?.weekly?.resetsAt == Date(timeIntervalSince1970: 200))
+        let one = UsageSnapshot.parse(Data(#"{"captured_at":10,"rate_limits":{"seven_day":{"used_percentage":41,"resets_at":200}}}"#.utf8))
+        #expect(one?.fiveHour == nil && one?.weekly != nil)
+        #expect(UsageSnapshot.parse(Data(#"{"captured_at":10,"rate_limits":{}}"#.utf8)) == nil)
+        #expect(UsageSnapshot.parse(Data("{".utf8)) == nil)
+    }
+
+    @Test func mergeIgnoresOldSessions() {
+        let known = UsageSnapshot(capturedAt: t, fiveHour: .init(usedPercentage: 60, resetsAt: t + 9000), weekly: .init(usedPercentage: 40, resetsAt: t + 90000))
+        let idle = UsageSnapshot(capturedAt: t + 5, fiveHour: .init(usedPercentage: 90, resetsAt: t - 9000), weekly: .init(usedPercentage: 30, resetsAt: t + 90000))
+        let merged = known.merging(idle)
+        #expect(merged.fiveHour == known.fiveHour)
+        #expect(merged.weekly?.usedPercentage == 40)
+        let next = known.merging(UsageSnapshot(capturedAt: t + 9100, fiveHour: .init(usedPercentage: 2, resetsAt: t + 27000), weekly: nil))
+        #expect(next.fiveHour?.usedPercentage == 2)
+        #expect(next.weekly == known.weekly)
+    }
+
+    @Test func countdown() {
+        #expect(Format.countdown(to: t + 30, from: t) == "<1m")
+        #expect(Format.countdown(to: t + 720, from: t) == "12m")
+        #expect(Format.countdown(to: t + 8040, from: t) == "2h 14m")
+        #expect(Format.countdown(to: t + 3 * 86400 + 4 * 3600, from: t) == "3d 4h")
+    }
+}
+
+@MainActor struct AlarmTests {
+    @Test func resetAlarmHonoursLeadTime() {
+        let now = date(2026, 12, 25, 12, 0), reset = date(2026, 12, 25, 14, 0)
+        func plan(_ minutes: Int, at: Date) -> [PlannedAlarm] {
+            AlarmPlanner.plan(accounts: [Account(provider: .claude, fiveHourAlarm: .init(isEnabled: true, minutesBefore: minutes))],
+                              reset: { _, kind in kind == .fiveHour ? reset : nil }, custom: [], now: at, calendar: stockholm)
+        }
+        #expect(plan(0, at: now).first?.fireDate == reset)
+        #expect(plan(15, at: now).first?.fireDate == date(2026, 12, 25, 13, 45))
+        #expect(plan(15, at: date(2026, 12, 25, 13, 50)).isEmpty)
+    }
+
+    @Test func customAlarmRepeats() {
+        let now = date(2026, 12, 25, 12, 0) // Friday
+        var alarm = CustomAlarm(date: date(2026, 12, 24, 9, 30))
+        #expect(alarm.nextFire(after: now, calendar: stockholm) == nil)
+        alarm.repeats = .daily
+        #expect(alarm.nextFire(after: now, calendar: stockholm) == date(2026, 12, 26, 9, 30))
+        alarm.repeats = .weekly
+        #expect(alarm.nextFire(after: now, calendar: stockholm) == date(2026, 12, 31, 9, 30))
+        alarm.isEnabled = false
+        #expect(alarm.nextFire(after: now, calendar: stockholm) == nil)
+    }
+
+    @Test func manualWeeklyKeepsClockTimeAcrossDST() {
+        var manual = ManualTimes()
+        manual.weeklyEnabled = true
+        manual.weekday = 2; manual.hour = 9; manual.minute = 0
+        // Clocks change on Sunday 28 March 2027.
+        #expect(manual.reset(.weekly, now: date(2027, 3, 26, 12, 0), calendar: stockholm) == date(2027, 3, 29, 9, 0))
+        #expect(manual.reset(.fiveHour, now: .now, calendar: stockholm) == nil)
+        #expect(ManualTimes.nextOccurrence(ofTimeIn: date(2020, 1, 1, 1, 15), after: date(2026, 12, 25, 23, 0), calendar: stockholm) == date(2026, 12, 26, 1, 15))
+    }
+}
+
+@MainActor struct DescriptionTests {
+    /// Written by the version before alarms had a description. A failure here would lose all accounts and alarms.
+    static let old = #"{"accounts":[{"fiveHourAlarm":{"isEnabled":false,"minutesBefore":0},"id":"00000000-0000-0000-0000-000000000001","isAutomatic":true,"manual":{"fiveHourEnabled":false,"fiveHourReset":-63114076800,"hour":9,"minute":0,"weekday":2,"weeklyEnabled":false},"name":"Work","provider":"claude","showsInMenuBar":true,"weeklyAlarm":{"isEnabled":true,"minutesBefore":1590}},{"fiveHourAlarm":{"isEnabled":false,"minutesBefore":0},"folder":"~\/.codex-work","id":"00000000-0000-0000-0000-000000000002","isAutomatic":true,"manual":{"fiveHourEnabled":false,"fiveHourReset":-63114076800,"hour":9,"minute":0,"weekday":2,"weeklyEnabled":false},"name":"","provider":"codex","showsInMenuBar":false,"weeklyAlarm":{"isEnabled":false,"minutesBefore":0}}],"customAlarms":[{"date":820000000,"id":"00000000-0000-0000-0000-000000000003","isEnabled":true,"label":"Weekly report","repeats":"weekly"},{"date":820003600,"id":"00000000-0000-0000-0000-000000000004","isEnabled":false,"label":"","repeats":"never"}],"menuBarStyle":"percent","ringUntilStopped":false,"soundName":"Ping"}"#
+
+    @Test func loadsAlarmsSavedWithoutADescription() throws {
+        let p = try JSONDecoder().decode(Preferences.self, from: Data(Self.old.utf8))
+        #expect(p.accounts.map(\.title) == ["Claude – Work", "Codex"])
+        #expect(p.accounts[0].weeklyAlarm == ResetAlarm(isEnabled: true, minutesBefore: 1590))
+        #expect(p.accounts[1].folder == "~/.codex-work")
+        #expect(p.customAlarms.map(\.label) == ["Weekly report", ""])
+        #expect(p.customAlarms.map(\.isEnabled) == [true, false])
+        #expect(p.customAlarms[0].repeats == .weekly && p.customAlarms[0].date == Date(timeIntervalSinceReferenceDate: 820000000))
+        #expect(p.customAlarms.allSatisfy { $0.note == nil })
+        #expect(p.soundName == "Ping")
+    }
+
+    @Test func descriptionSurvivesSaveAndLoad() throws {
+        var p = Preferences()
+        p.customAlarms = [CustomAlarm(label: "Weekly report", date: date(2026, 12, 25, 14, 0), note: "Line one\nLine “two” 🙂"), CustomAlarm(date: date(2026, 12, 25, 15, 0))]
+        let loaded = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
+        #expect(loaded == p)
+        #expect(loaded.customAlarms.map(\.note) == ["Line one\nLine “two” 🙂", nil])
+    }
+
+    func body(_ note: String?) -> String? {
+        let alarm = CustomAlarm(label: "Weekly report", date: date(2026, 12, 25, 14, 0), note: note)
+        return AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [alarm], now: date(2026, 12, 25, 12, 0), calendar: stockholm).first?.body
+    }
+
+    @Test func plannedAlarmShowsTheDescription() {
+        #expect(body("Send it to the team") == "Send it to the team")
+        #expect(body("  First line\nSecond line \n") == "First line\nSecond line")
+    }
+
+    @Test(arguments: [nil, "", "   ", " \n\t "]) func blankDescriptionKeepsTheUsualText(note: String?) {
+        #expect(body(note) == "LimitBell alarm")
+    }
+}
+
+@MainActor struct SnoozeTests {
+    let now = date(2026, 12, 25, 14, 0)
+
+    @Test func ringsOnceMoreAndKeepsTheOwner() throws {
+        let alarm = CustomAlarm(label: "Weekly report", date: now, repeats: .daily, note: "Send it")
+        let planned = try #require(AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [alarm], now: now - 60, calendar: stockholm).first)
+        let again = planned.snoozed(until: now + 600)
+        #expect(again == PlannedAlarm(id: "snooze.custom.\(alarm.id.uuidString)", title: "Weekly report", body: "Send it", fireDate: now + 600))
+        // Not a daily alarm of its own, and a second snooze replaces the first one.
+        #expect(again.repeatComponents == nil)
+        #expect(again.snoozed(until: now + 1200).id == again.id)
+        #expect(try JSONDecoder().decode([PlannedAlarm].self, from: JSONEncoder().encode([again])) == [again])
+    }
+
+    /// "Resets in 10m" is wrong when the alarm rings again later.
+    @Test(arguments: [(10, "Claude: 5-hour limit"), (0, "Claude: 5-hour limit reset")]) func titleStaysTrue(lead: Int, title: String) throws {
+        var account = Account(provider: .claude)
+        account.fiveHourAlarm = ResetAlarm(isEnabled: true, minutesBefore: lead)
+        let planned = try #require(AlarmPlanner.plan(accounts: [account], reset: { $1 == .fiveHour ? now + 3600 : nil }, custom: [], now: now, calendar: stockholm).first)
+        #expect(planned.title == (lead == 0 ? title : "Claude: 5-hour limit resets in 10m"))
+        let again = planned.snoozed(until: now + 7200)
+        #expect(again.title == title && again.body == planned.body)
+        #expect(again.snoozed(until: now + 9000).title == title)
+    }
+
+    @Test func lengthIsSavedAndStaysInRange() throws {
+        func load(_ json: String) throws -> Int { try JSONDecoder().decode(Preferences.self, from: Data(json.utf8)).snoozeMinutes }
+        #expect(try load(DescriptionTests.old) == 10)
+        #expect(try load(#"{"snoozeMinutes":0}"#) == 1)
+        #expect(try load(#"{"snoozeMinutes":9000}"#) == 300)
+        var p = Preferences()
+        p.snoozeMinutes = 25
+        #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p)) == p)
+    }
+}
+
+@MainActor struct BridgeTests {
+    /// Uses a folder with a space and an apostrophe, never the real Claude settings.
+    func makeBridge(settings: String?) throws -> StatusLineBridge {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Limit Bell's \(UUID().uuidString)")
+        let bridge = StatusLineBridge(claudeDirectory: root.appending(path: "claude"), dataDirectory: root.appending(path: "App Data"))
+        try FileManager.default.createDirectory(at: bridge.claudeDirectory, withIntermediateDirectories: true)
+        if let settings { try Data(settings.utf8).write(to: bridge.settingsURL) }
+        return bridge
+    }
+    func settings(_ b: StatusLineBridge) throws -> NSDictionary {
+        try JSONSerialization.jsonObject(with: Data(contentsOf: b.settingsURL)) as! NSDictionary
+    }
+    /// Runs the command from settings.json the way Claude Code does.
+    func run(_ b: StatusLineBridge, input: String) throws -> String {
+        let command = (try settings(b)["statusLine"] as! NSDictionary)["command"] as! String
+        let p = Process(), stdin = Pipe(), stdout = Pipe()
+        p.executableURL = URL(filePath: "/bin/sh")
+        p.arguments = ["-c", command]
+        p.environment = ["LC_ALL": "sv_SE.UTF-8", "PATH": "/usr/bin:/bin"]
+        p.standardInput = stdin; p.standardOutput = stdout
+        try p.run()
+        // A script that hangs fails the test quickly.
+        let watchdog = DispatchWorkItem { p.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
+        defer { watchdog.cancel() }
+        stdin.fileHandleForWriting.write(Data(input.utf8))
+        try stdin.fileHandleForWriting.close()
+        let out = stdout.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+        return String(decoding: out, as: UTF8.self)
+    }
+    let input = #"{"cwd":"/secret","context_window":{"used_percentage":null},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1738425600},"seven_day":{"used_percentage":41.2,"resets_at":1738857600}}}"#
+
+    @Test func connectRunDisconnect() throws {
+        let original = #"{"theme":"dark","url":"https://a/b"}"#
+        let b = try makeBridge(settings: original)
+        #expect(b.status == .notConnected)
+        try b.connect()
+        try b.connect()
+        #expect(b.status == .connected)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: b.claudeDirectory.path).filter { $0.hasSuffix(".bak") }
+        #expect(backups.count == 1)
+
+        #expect(try run(b, input: input) == "5h 24%  week 41%\n")
+        let saved = try Data(contentsOf: b.usageURL)
+        #expect(UsageSnapshot.parse(saved)?.fiveHour?.usedPercentage == 23.5)
+        #expect(!String(decoding: saved, as: UTF8.self).contains("secret"))
+
+        // A session without limits must not erase the last report.
+        #expect(try run(b, input: #"{"cwd":"/x"}"#) == "")
+        #expect(try Data(contentsOf: b.usageURL) == saved)
+
+        try b.disconnect()
+        #expect(try settings(b) == JSONSerialization.jsonObject(with: Data(original.utf8)) as! NSDictionary)
+    }
+
+    @Test func keepsExistingStatusLine() throws {
+        let original = #"{"statusLine":{"type":"command","command":"printf 'mine:'; wc -c | tr -d ' '","padding":2}}"#
+        let b = try makeBridge(settings: original)
+        #expect(b.otherCommand?.hasPrefix("printf") == true)
+        try b.connect()
+        #expect((try settings(b)["statusLine"] as! NSDictionary)["padding"] as? Int == 2)
+        #expect(try run(b, input: input) == "mine:\(input.utf8.count)\n")
+        #expect(FileManager.default.fileExists(atPath: b.usageURL.path))
+        try b.disconnect()
+        #expect(try settings(b) == JSONSerialization.jsonObject(with: Data(original.utf8)) as! NSDictionary)
+    }
+
+    @Test func neverRunsInsideItself() throws {
+        let b = try makeBridge(settings: "{}")
+        try b.connect()
+        try Data((b.command + "\n").utf8).write(to: b.dataDirectory.appending(path: "previous-command"))
+        #expect(try run(b, input: input) == "")
+    }
+
+    @Test func leavesBrokenSettingsAlone() throws {
+        let b = try makeBridge(settings: "{ not json")
+        #expect(b.status == .unreadableSettings)
+        #expect(throws: (any Error).self) { try b.connect() }
+        #expect(try String(contentsOf: b.settingsURL, encoding: .utf8) == "{ not json")
+    }
+}

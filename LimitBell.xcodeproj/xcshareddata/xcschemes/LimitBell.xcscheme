@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B2C3D4E5F6000000000014" BuildableName="LimitBell.app" BlueprintName="LimitBell" ReferencedContainer="container:LimitBell.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction>
+   <TestAction buildConfiguration="Debug"><Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B2C3D4E5F6000000000015" BuildableName="LimitBellTests.xctest" BlueprintName="LimitBellTests" ReferencedContainer="container:LimitBell.xcodeproj"/></TestableReference></Testables></TestAction>
+   <LaunchAction buildConfiguration="Debug"><BuildableProductRunnable><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B2C3D4E5F6000000000014" BuildableName="LimitBell.app" BlueprintName="LimitBell" ReferencedContainer="container:LimitBell.xcodeproj"/></BuildableProductRunnable></LaunchAction>
+   <ProfileAction buildConfiguration="Release"><BuildableProductRunnable><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A1B2C3D4E5F6000000000014" BuildableName="LimitBell.app" BlueprintName="LimitBell" ReferencedContainer="container:LimitBell.xcodeproj"/></BuildableProductRunnable></ProfileAction>
+   <ArchiveAction buildConfiguration="Release"/>
+</Scheme>

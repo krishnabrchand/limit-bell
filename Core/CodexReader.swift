@@ -1,0 +1,63 @@
+import Foundation
+
+/// Asks the installed Codex tool for its limits, over the protocol of `codex app-server`.
+/// Codex uses its own login. LimitBell never sees or reads it.
+nonisolated enum CodexReader {
+    static let candidates = [
+        "/opt/homebrew/bin/codex", "/usr/local/bin/codex", "~/.local/bin/codex", "~/.npm-global/bin/codex",
+        "~/.bun/bin/codex", "~/.volta/bin/codex",
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+    ]
+
+    static func findTool() -> URL? { ToolProcess.find(candidates) }
+
+    static func parse(_ line: Data, now: Date) throws -> UsageSnapshot {
+        struct Reply: Decodable {
+            struct Window: Decodable { var usedPercent: Double?; var windowDurationMins: Double?; var resetsAt: Double? }
+            struct Limits: Decodable { var primary: Window?; var secondary: Window?; var planType: String? }
+            struct Result: Decodable { var rateLimits: Limits?; var rateLimitsByLimitId: [String: Limits]? }
+            struct Problem: Decodable { var message: String }
+            var result: Result?
+            var error: Problem?
+        }
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: line) else {
+            throw ReadFailure(errorDescription: "Codex sent an answer that LimitBell does not understand.")
+        }
+        if let error = reply.error { throw ReadFailure(errorDescription: "Codex: \(error.message)") }
+        guard let limits = reply.result?.rateLimitsByLimitId?["codex"] ?? reply.result?.rateLimits else {
+            throw ReadFailure(errorDescription: "Codex reported no limits for this account.")
+        }
+        var snapshot = UsageSnapshot(capturedAt: now, plan: limits.planType)
+        // Some plans have only a weekly window, so the length decides, not the position.
+        for (window, fallback) in [(limits.primary, LimitKind.fiveHour), (limits.secondary, .weekly)] {
+            guard let window, let used = window.usedPercent else { continue }
+            let kind = window.windowDurationMins.map { $0 <= 1440 ? LimitKind.fiveHour : .weekly } ?? fallback
+            snapshot[kind] = UsageWindow(usedPercentage: min(max(used, 0), 100), resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: $0) })
+        }
+        return snapshot
+    }
+
+    static func read(tool: URL, home: URL, timeout: TimeInterval = 30) async throws -> UsageSnapshot {
+        try await ToolProcess.inBackground {
+            guard FileManager.default.fileExists(atPath: home.path) else {
+                throw ReadFailure(errorDescription: "The folder \(home.path) does not exist.")
+            }
+            let process = try ToolProcess(name: "Codex", tool: tool, arguments: ["app-server"], environment: ["CODEX_HOME": home.path],
+                                          directory: URL(filePath: "/"), timeout: timeout)
+            defer { process.finish() }
+            struct Header: Decodable { var id: Int?; var method: String? }
+            var buffer = Data()
+            func reply(to id: Int) throws -> Data {
+                try process.line(&buffer) {
+                    guard let header = try? JSONDecoder().decode(Header.self, from: $0) else { return false }
+                    return header.id == id && header.method == nil
+                }
+            }
+            try process.send(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"limitbell","title":"LimitBell","version":"1.1"}}}"#)
+            _ = try reply(to: 1)
+            try process.send(#"{"method":"initialized"}"#)
+            try process.send(#"{"id":2,"method":"account/rateLimits/read"}"#)
+            return try parse(reply(to: 2), now: Date())
+        }
+    }
+}

@@ -1,0 +1,250 @@
+#if DEBUG
+import SwiftUI
+
+/// Draws the views with sample data into PNG files: `LimitBell -snapshots <folder>`.
+/// Uses its own preferences and folders, never the real ones.
+enum Snapshots {
+    /// New for each run, also for the preferences, so that two runs at the same time do not disturb each other.
+    private static let root = FileManager.default.temporaryDirectory.appending(path: "limitbell-snapshots-\(UUID().uuidString)")
+    private static let defaults = UserDefaults(suiteName: root.appending(path: "preferences").path)!
+
+    /// For the app itself while it draws, so that it does not load or save the real preferences either.
+    static func emptyStore() -> AppStore {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return AppStore(defaults: defaults, dataDirectory: root.appending(path: "app"))
+    }
+
+    static func write(to folder: URL) {
+        let claude = root.appending(path: "claude")
+        try? FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+        var first = Preferences()
+        first.accounts[0].folder = claude.path
+        defaults.set(try? JSONEncoder().encode(first), forKey: "preferences")
+        let store = AppStore(defaults: defaults, dataDirectory: root.appending(path: "data"))
+        store.notifications.isSchedulingEnabled = false
+        store.areToolsEnabled = false
+        store.refreshBridgeStatus()
+        capture(PanelView().environment(store), folder.appending(path: "panel-empty.png"))
+
+        let short = "Send it to the team before lunch."
+        let long = "Check the numbers for this week first. Then write a short summary, add the two charts, and send everything to the team before lunch. Ask for comments until Monday, and put the final version in the shared folder. The template is in the same folder as last time, and the old reports are one level above it. Do not forget the list of open questions."
+        let now = Date().timeIntervalSince1970
+        func json(_ age: Int, _ five: Double, _ week: Double) -> Data {
+            Data(#"{"captured_at":\#(Int(now) - age),"rate_limits":{"five_hour":{"used_percentage":\#(five),"resets_at":\#(Int(now) + 8100)},"seven_day":{"used_percentage":\#(week),"resets_at":\#(Int(now) + 280000)}}}"#.utf8)
+        }
+        store.setConnected(true, store.preferences.accounts[0])
+        try? json(180, 76.4, 41).write(to: store.bridge(for: store.preferences.accounts[0])!.usageURL)
+        store.refresh()
+        store.preferences.accounts[0].fiveHourAlarm = ResetAlarm(isEnabled: true, minutesBefore: 10)
+        store.preferences.customAlarms = [
+            CustomAlarm(label: "Weekly report", date: Date(timeIntervalSinceNow: 5000), note: short),
+            CustomAlarm(label: "", date: Date(timeIntervalSinceNow: 90000), repeats: .weekly),
+        ]
+        store.preferences.accounts[0].weeklyAlarm = ResetAlarm(isEnabled: true, minutesBefore: 1440 + 150)
+        capture(PanelView().environment(store), folder.appending(path: "panel-one.png"))
+        var sample = store.preferences.accounts[0]
+        (sample.manual.weeklyEnabled, sample.manual.fiveHourEnabled) = (true, true)
+        sample.manual.fiveHourReset = Date(timeIntervalSinceNow: 8100)
+        let editors = VStack { ForEach(LimitKind.allCases) { ManualEditor(account: .constant(sample), kind: $0, reported: nil) } }
+        capture(editors.frame(width: 290).padding(), folder.appending(path: "editors.png"))
+
+        // The form of an own alarm, and the window that opens when it rings.
+        let alarm = store.preferences.customAlarms[0]
+        func panel(editing alarm: UUID) -> PanelView {
+            var panel = PanelView()
+            panel.editedAlarm = alarm
+            return panel
+        }
+        let lines = "Buy milk\nBuy bread\nCall the office\nBook the room\nSend the report"
+        for (name, note) in [("empty", nil), ("short", short), ("lines", lines), ("long", long)] as [(String, String?)] {
+            store.preferences.customAlarms[0].note = note
+            capture(panel(editing: alarm.id).environment(store), folder.appending(path: "alarm-form-\(name).png"))
+            let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
+            capture(AlarmWindowView(alarm: ringing, snoozeMinutes: 10) {} onSnooze: {}, folder.appending(path: "alarm-window-\(name).png"), background: .clear)
+        }
+        capture(PanelView().environment(store), folder.appending(path: "alarm-list-long.png"))
+        store.preferences.customAlarms[0].note = lines
+        capture(PanelView().environment(store), folder.appending(path: "alarm-list-lines.png"))
+        store.preferences.customAlarms[0].note = long
+        let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
+        let longText = InputCheck.measureLongText(in: AlarmWindowView(alarm: ringing, snoozeMinutes: 10) {} onSnooze: {})
+        // Without accounts, the panel is far below its greatest height, so a jump would show.
+        let accounts = store.preferences.accounts
+        store.preferences.accounts = []
+        store.preferences.customAlarms[0].note = nil
+        let typingDescription = InputCheck.typeDescription(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
+        store.preferences.customAlarms[0].note = nil
+        let returnKey = InputCheck.pressReturn(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
+        store.preferences.customAlarms[0] = alarm
+        store.preferences.accounts = accounts
+
+        store.preferences.accounts[0].name = "Work"
+        let codex = Account(provider: .codex, name: "Work", folder: "~/.codex-work", showsInMenuBar: true)
+        let chatGPT = Account(provider: .chatGPT, name: "Private", folder: "~/.codex-sample-2")
+        var gemini = Account(provider: .gemini, isAutomatic: false)
+        gemini.manual.fiveHourEnabled = true
+        gemini.manual.fiveHourReset = Date(timeIntervalSinceNow: 4000)
+        store.preferences.accounts += [codex, chatGPT, gemini]
+        var report = UsageSnapshot.parse(json(3000, 92, 10))!
+        report.plan = "team"
+        store.setSampleUsage(report, codex.id)
+        (report.plan, report.fiveHour, report.capturedAt) = ("pro", nil, Date())
+        store.setSampleUsage(report, chatGPT.id)
+        // Short enough to show without scrolling.
+        let secondAlarm = store.preferences.customAlarms.removeLast()
+        capture(PanelView().environment(store), folder.appending(path: "panel-several.png"))
+        store.preferences.customAlarms.append(secondAlarm)
+        store.preferences.accounts += [Account(provider: .claude, name: "Private", folder: claude.path),
+                                       Account(provider: .claude, name: "Free", limits: .noLimits)]
+        store.refreshBridgeStatus()
+        capture(PanelView().environment(store), folder.appending(path: "panel.png"))
+        for (i, name) in [(4, "claude"), (1, "codex"), (3, "gemini")] {
+            store.selectedAccount = store.preferences.accounts[i].id
+            capture(AccountsView().environment(store).frame(width: 660, height: 500), folder.appending(path: "settings-\(name).png"))
+        }
+        capture(GeneralView().environment(store).frame(width: 660, height: 500), folder.appending(path: "settings-general.png"))
+
+        let typing = InputCheck.run()
+        let snoozeLength = InputCheck.typeSnoozeLength(in: GeneralView().environment(store).frame(width: 660, height: 500)) { store.preferences.snoozeMinutes }
+        store.preferences.snoozeMinutes = 10
+
+        // Removing an account disconnects it and forgets its numbers.
+        let removed = store.preferences.accounts[0]
+        store.preferences.accounts.removeLast(2)
+        store.refreshBridgeStatus()
+        let wasConnected = store.bridgeStatus[removed.id] == .connected
+        store.removeAccount(removed)
+        let settings = (try? String(contentsOf: claude.appending(path: "settings.json"), encoding: .utf8)) ?? ""
+        let removalWorks = wasConnected && !store.preferences.accounts.contains { $0.id == removed.id }
+            && store.usage[removed.id] == nil && !settings.contains("statusLine")
+
+        // A due alarm rings until stopped, and a one-time alarm then switches off.
+        store.preferences.ringUntilStopped = true
+        store.preferences.customAlarms = [CustomAlarm(label: "Test alarm", date: Date(timeIntervalSinceNow: 1))]
+        RunLoop.main.run(until: .now + 1.2)
+        store.refresh()
+        let rang = store.ringing?.title == "Test alarm"
+        capture(PanelView().environment(store), folder.appending(path: "panel-ringing.png"))
+        let window = store.alarmWindow.contentView
+        if let window { save(window, folder.appending(path: "alarm-window.png")) }
+        store.stopRinging()
+        let stopWorks = store.ringing == nil && store.alarmWindow.contentView == nil
+        let switchedOff = !store.preferences.customAlarms[0].isEnabled
+
+        // Deleting the alarm, or the account with the alarm, stops the ringing too. Deleting another alarm does not.
+        var owner = Account(provider: .gemini, isAutomatic: false)
+        (owner.manual.fiveHourEnabled, owner.manual.fiveHourReset) = (true, Date(timeIntervalSinceNow: 1))
+        owner.fiveHourAlarm = ResetAlarm(isEnabled: true, minutesBefore: 0)
+        let deleted = CustomAlarm(label: "Deleted alarm", date: Date(timeIntervalSinceNow: 3))
+        store.preferences.accounts.append(owner)
+        store.preferences.customAlarms.append(deleted)
+        func isRinging(_ id: UUID) -> Bool { store.ringing?.id.contains(id.uuidString) == true && store.alarmWindow.contentView != nil }
+        func isQuiet() -> Bool { store.ringing == nil && store.alarmWindow.contentView == nil }
+        RunLoop.main.run(until: owner.manual.fiveHourReset + 0.2)
+        store.refresh()
+        let accountRang = isRinging(owner.id)
+        store.preferences.accounts.removeAll { $0.id == owner.id }
+        let accountStops = accountRang && isQuiet()
+        RunLoop.main.run(until: deleted.date + 0.2)
+        store.refresh()
+        let alarmRang = isRinging(deleted.id)
+        store.preferences.customAlarms.removeFirst()
+        let otherKeepsRinging = isRinging(deleted.id)
+        store.preferences.customAlarms.removeAll()
+        let alarmStops = alarmRang && isQuiet()
+
+        // Snooze silences the alarm and rings it again, also when the app starts again in between.
+        let snoozedAlarm = CustomAlarm(label: "Snoozed alarm", date: Date(timeIntervalSinceNow: 1), note: "Call back")
+        store.preferences.customAlarms = [snoozedAlarm]
+        RunLoop.main.run(until: snoozedAlarm.date + 0.2)
+        store.refresh()
+        let rangFirst = isRinging(snoozedAlarm.id)
+        if let content = store.alarmWindow.contentView { InputCheck.clickLowerRight(in: content) }
+        var planned = store.snoozed.first
+        let snoozes = rangFirst && isQuiet() && store.snoozed.count == 1 && planned.map { abs($0.fireDate.timeIntervalSinceNow - 600) < 5 } == true
+        capture(PanelView().environment(store), folder.appending(path: "panel-snoozed.png"))
+        planned?.fireDate = Date(timeIntervalSinceNow: 1.5)
+        defaults.set(try? JSONEncoder().encode([planned].compactMap { $0 }), forKey: "snoozedAlarms")
+        let restartedStore = AppStore(defaults: defaults, dataDirectory: root.appending(path: "data"))
+        restartedStore.notifications.isSchedulingEnabled = false
+        restartedStore.areToolsEnabled = false
+        restartedStore.refresh()
+        let waits = restartedStore.ringing == nil && restartedStore.snoozed.count == 1
+        RunLoop.main.run(until: .now + 1.7)
+        restartedStore.refresh()
+        let ringsAgain = waits && restartedStore.ringing?.title == "Snoozed alarm" && restartedStore.ringing?.body == "Call back" && restartedStore.snoozed.isEmpty
+        if let again = restartedStore.ringing { restartedStore.snooze(again) }
+        let snoozesTwice = restartedStore.ringing == nil && restartedStore.snoozed.map(\.id) == ["snooze.custom.\(snoozedAlarm.id.uuidString)"]
+        restartedStore.preferences.customAlarms = []
+        let deletionCancels = restartedStore.snoozed.isEmpty
+        if let first = store.snoozed.first { store.cancelSnooze(first) }
+        let cancels = store.snoozed.isEmpty && store.ringing == nil
+
+        // Settings that cannot be read are kept, also when the data folder cannot be written.
+        let unreadable = Data(#"{"accounts":[{"provider":"unknown"}]}"#.utf8)
+        func startWithUnreadable(_ folder: URL) -> AppStore {
+            defaults.set(unreadable, forKey: "preferences")
+            return start(folder)
+        }
+        func start(_ folder: URL) -> AppStore {
+            let store = AppStore(defaults: defaults, dataDirectory: folder)
+            store.notifications.isSchedulingEnabled = false
+            store.areToolsEnabled = false
+            store.preferences.accounts[0].folder = claude.path
+            return store
+        }
+        let kept = root.appending(path: "kept"), blocked = claude.appending(path: "settings.json/blocked")
+        let restarted = startWithUnreadable(kept)
+        let copies = (try? FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil)) ?? []
+        let inFile = copies.count == 1 && (try? Data(contentsOf: copies[0])) == unreadable && defaults.data(forKey: "unreadablePreferences") == nil
+        capture(PanelView().environment(restarted), folder.appending(path: "panel-unreadable.png"))
+        // The message comes back after a restart, until OK. The copy stays.
+        let again = start(kept)
+        let staysAfterRestart = again.keptSettings.map { URL(filePath: $0).lastPathComponent } == copies.first?.lastPathComponent
+        again.dismissKeptSettings()
+        let messageWorks = staysAfterRestart && again.keptSettings == nil && start(kept).keptSettings == nil
+            && copies.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
+        let withoutFile = startWithUnreadable(blocked)
+        let inDefaults = defaults.data(forKey: "unreadablePreferences") == unreadable && withoutFile.keptSettings == ""
+        capture(PanelView().environment(withoutFile), folder.appending(path: "panel-unreadable-no-file.png"))
+        let result = """
+        menu bar: \(store.menuBarText ?? "nil")
+        rang: \(rang), window: \(window != nil), stopped: \(stopWorks), switched off: \(switchedOff)
+        deleting stops the ringing: own alarm \(alarmStops), account \(accountStops), not for another alarm \(otherKeepsRinging)
+        \(typing)
+        \(snoozeLength)
+        snooze: button silences it for 10 min \(snoozes), rings again after a restart \(ringsAgain), again and again \(snoozesTwice), deleting the alarm cancels it \(deletionCancels), cancel \(cancels)
+        \(typingDescription)
+        \(returnKey)
+        \(longText)
+        account removal works: \(removalWorks)
+        unreadable settings kept in a file: \(inFile), or else in the defaults: \(inDefaults), new start: \(restarted.preferences.accounts.count == 1), message until OK: \(messageWorks), none on a normal start: \(store.keptSettings == nil)
+        notifications authorized: \(store.notifications.isAuthorized), denied: \(store.notifications.isDenied)
+        """
+        try? Data((result + "\n").utf8).write(to: folder.appending(path: "result.txt"))
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) {
+        let host = NSHostingView(rootView: view.background(background))
+        let window = NSWindow(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: .now + 0.8)
+        window.setContentSize(host.fittingSize)
+        RunLoop.main.run(until: .now + 0.3)
+        save(host, url)
+        window.orderOut(nil)
+    }
+
+    /// Two pixels per point on every screen, so that the text is sharp.
+    private static func save(_ view: NSView, _ url: URL) {
+        let size = view.bounds.size
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+#endif

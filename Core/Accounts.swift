@@ -1,0 +1,160 @@
+import Foundation
+
+enum Provider: String, Codable, CaseIterable, Identifiable {
+    case chatGPT, codex, claude, gemini
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .chatGPT: "ChatGPT"
+        case .codex: "Codex"
+        case .claude: "Claude"
+        case .gemini: "Gemini"
+        }
+    }
+
+    enum Source { case claudeTool, codexTool }
+    /// Where usage can be read automatically; nil when the provider has no permitted way.
+    var source: Source? {
+        switch self {
+        case .claude: .claudeTool
+        // ChatGPT and Codex share one allowance on Plus, Pro and Business plans.
+        case .codex, .chatGPT: .codexTool
+        case .gemini: nil
+        }
+    }
+
+    var defaultFolder: String? {
+        switch source {
+        case .claudeTool: "~/.claude"
+        case .codexTool: "~/.codex"
+        case nil: nil
+        }
+    }
+}
+
+/// Set by the user when the plan does not have both limits.
+enum PlanLimits: String, Codable { case weeklyOnly, noLimits }
+
+/// One plan or login at a provider, with its own times and alarms.
+struct Account: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var provider: Provider
+    var name = ""
+    /// The folder with this account's Claude Code or Codex login; nil is the default folder.
+    var folder: String?
+    var isAutomatic = true
+    /// nil: the limits that the provider reports, or both when the user sets the times.
+    var limits: PlanLimits?
+    var showsInMenuBar = false
+    var manual = ManualTimes()
+    var fiveHourAlarm = ResetAlarm()
+    var weeklyAlarm = ResetAlarm()
+
+    /// "Claude" or "Claude – Work"
+    var title: String { name.isEmpty ? provider.title : "\(provider.title) – \(name)" }
+    var shortTitle: String { name.isEmpty ? provider.title : name }
+
+    /// The source in use now; nil means the user sets the times.
+    var activeSource: Provider.Source? { isAutomatic && limits != .noLimits ? provider.source : nil }
+
+    /// The limits to show and to ring for. Empty when the plan has none.
+    func kinds(reported usage: UsageSnapshot?) -> [LimitKind] {
+        switch limits {
+        case .noLimits: return []
+        case .weeklyOnly: return [.weekly]
+        case nil:
+            guard activeSource != nil, let usage else { return LimitKind.allCases }
+            return LimitKind.allCases.filter { usage[$0] != nil || manual.isEnabled($0) }
+        }
+    }
+
+    var folderURL: URL? {
+        guard let path = folder ?? provider.defaultFolder else { return nil }
+        return URL(filePath: (path as NSString).expandingTildeInPath).standardizedFileURL
+    }
+
+    /// The data folder of a desktop app looks like a login folder, but its login cannot be read.
+    static func folderProblem(_ folder: URL) -> String? {
+        let isDesktopApp = ["Local Storage", "GPUCache"].allSatisfy {
+            FileManager.default.fileExists(atPath: folder.appending(path: $0).path)
+        }
+        return isDesktopApp ? "“\(folder.lastPathComponent)” is the data folder of a desktop app, not of a command-line login. Use the default folder, or one that you made in a terminal." : nil
+    }
+
+    subscript(alarm kind: LimitKind) -> ResetAlarm {
+        get { kind == .fiveHour ? fiveHourAlarm : weeklyAlarm }
+        set { if kind == .fiveHour { fiveHourAlarm = newValue } else { weeklyAlarm = newValue } }
+    }
+}
+
+enum MenuBarStyle: String, Codable, CaseIterable, Identifiable {
+    case percent, countdown, both, icon
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .percent: "Usage"
+        case .countdown: "Time until reset"
+        case .both: "Usage and time"
+        case .icon: "Icon only"
+        }
+    }
+}
+
+struct Preferences: Codable, Equatable {
+    var accounts = [Account(provider: .claude, showsInMenuBar: true)]
+    var customAlarms: [CustomAlarm] = []
+    var soundName = "Glass"
+    var ringUntilStopped = false
+    var snoozeMinutes = 10
+    var menuBarStyle = MenuBarStyle.percent
+
+    static let snoozeRange = 1...300
+
+    init() {}
+
+    private enum OldKeys: String, CodingKey { case manual, fiveHourAlarm, weeklyAlarm }
+
+    /// Version 1 had one Claude account, with its times and alarms at the top level.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        customAlarms = try c.decodeIfPresent([CustomAlarm].self, forKey: .customAlarms) ?? []
+        soundName = try c.decodeIfPresent(String.self, forKey: .soundName) ?? "Glass"
+        ringUntilStopped = try c.decodeIfPresent(Bool.self, forKey: .ringUntilStopped) ?? false
+        let snooze = try c.decodeIfPresent(Int.self, forKey: .snoozeMinutes) ?? 10
+        snoozeMinutes = min(max(snooze, Self.snoozeRange.lowerBound), Self.snoozeRange.upperBound)
+        menuBarStyle = try c.decodeIfPresent(MenuBarStyle.self, forKey: .menuBarStyle) ?? .percent
+        if let accounts = try c.decodeIfPresent([Account].self, forKey: .accounts) {
+            self.accounts = accounts
+        } else {
+            let old = try decoder.container(keyedBy: OldKeys.self)
+            accounts[0].manual = try old.decodeIfPresent(ManualTimes.self, forKey: .manual) ?? ManualTimes()
+            accounts[0].fiveHourAlarm = try old.decodeIfPresent(ResetAlarm.self, forKey: .fiveHourAlarm) ?? ResetAlarm()
+            accounts[0].weeklyAlarm = try old.decodeIfPresent(ResetAlarm.self, forKey: .weeklyAlarm) ?? ResetAlarm()
+        }
+    }
+
+    /// Keeps settings that this version cannot read in a file, because new settings are about to replace them.
+    @discardableResult static func keepUnreadable(_ data: Data, in folder: URL, now: Date = .now) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "unreadable-settings-\(Format.fileStamp(now))"
+        var file = folder.appending(path: "\(name).json")
+        var n = 1
+        while fm.fileExists(atPath: file.path) {
+            n += 1
+            file = folder.appending(path: "\(name)-\(n).json")
+        }
+        try data.write(to: file, options: .withoutOverwriting)
+        return file
+    }
+
+    /// The earlier account of the same provider that already uses this login folder.
+    /// The numbers belong to that one; showing them twice would be wrong.
+    func accountSharingFolder(with account: Account) -> Account? {
+        guard account.activeSource != nil, let index = accounts.firstIndex(where: { $0.id == account.id }) else { return nil }
+        return accounts[..<index].first {
+            $0.provider == account.provider && $0.activeSource != nil && $0.folderURL == account.folderURL
+        }
+    }
+}
