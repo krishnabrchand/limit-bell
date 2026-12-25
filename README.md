@@ -399,11 +399,11 @@ All of these are in **Settings > General**.
 
 This is on for the first account, and off for accounts that you add later. (If your list is empty, it is on for the next account that you add.) So if you remove the first account, turn it on for another one. If you do not, you see only the bell.
 
-With two or more accounts in the menu bar, each number has a name, for example `Work 76%   Private 41%`. Give each account a different name, or you cannot tell them apart.
+With two or more accounts in the menu bar, each number has a name, for example `Work 76%   Home 41%`. Give each account a different name, or you cannot tell them apart.
 
 ### Rename, sort or remove accounts
 
-- **Rename:** in **Settings > Accounts**, select the account and type a **Name**, for example Work or Private.
+- **Rename:** in **Settings > Accounts**, select the account and type a **Name**, for example Work or Home.
 - **Sort:** drag the accounts up or down in the list.
 
 #### Remove an account

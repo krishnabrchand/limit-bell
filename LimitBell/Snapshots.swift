@@ -80,7 +80,7 @@ enum Snapshots {
 
         store.preferences.accounts[0].name = "Work"
         let codex = Account(provider: .codex, name: "Work", folder: "~/.codex-work", showsInMenuBar: true)
-        let chatGPT = Account(provider: .chatGPT, name: "Private", folder: "~/.codex-sample-2")
+        let chatGPT = Account(provider: .chatGPT, folder: "~/.codex-sample-2")
         var gemini = Account(provider: .gemini, isAutomatic: false)
         gemini.manual.fiveHourEnabled = true
         gemini.manual.fiveHourReset = Date(timeIntervalSinceNow: 4000)
@@ -94,7 +94,7 @@ enum Snapshots {
         let secondAlarm = store.preferences.customAlarms.removeLast()
         capture(PanelView().environment(store), folder.appending(path: "panel-several.png"))
         store.preferences.customAlarms.append(secondAlarm)
-        store.preferences.accounts += [Account(provider: .claude, name: "Private", folder: claude.path),
+        store.preferences.accounts += [Account(provider: .claude, name: "Account 2", folder: claude.path),
                                        Account(provider: .claude, name: "Free", limits: .noLimits)]
         store.refreshBridgeStatus()
         capture(PanelView().environment(store), folder.appending(path: "panel.png"))
