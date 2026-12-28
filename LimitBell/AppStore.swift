@@ -34,7 +34,15 @@ import SwiftUI
     var ringingTitle: String? { alarms.menuBarTitle }
     var snoozed: [PlannedAlarm] { alarms.snoozed }
     var missed: [PlannedAlarm] { alarms.missed }
-    private(set) var bridgeStatus: [UUID: StatusLineBridge.Status] = [:]
+    private(set) var bridgeStatus: [UUID: ToolSettingsFile.Connection] = [:]
+    /// Whether the tools tell LimitBell about their tasks, for each login folder.
+    private(set) var taskStatus: [TaskHooks: ToolSettingsFile.Connection] = [:]
+    private(set) var taskProblem: (hooks: TaskHooks, text: String)?
+    private(set) var runningTasks: [TaskTool: Int] = [:]
+    /// Codex runs new hooks only after the user has allowed it. LimitBell knows about that when the first event arrives.
+    private(set) var hasSeenCodexTask: Bool { didSet { defaults.set(hasSeenCodexTask, forKey: "hasSeenCodexTask") } }
+    /// The last ones that are done, the newest first, for the panel.
+    private(set) var finishedTasks: [FinishedTask] { didSet { if finishedTasks != oldValue { save(finishedTasks, key: "finishedTasks") } } }
     /// The last problem of each account's source, in words for the user.
     private(set) var problems: [UUID: String] = [:]
     /// The copy of settings that could not be read, until the user has seen the message about it. Empty when it is not in a file.
@@ -48,7 +56,8 @@ import SwiftUI
     @ObservationIgnored private var savedLists: [String: [PlannedAlarm]] = [:]
     /// The alarms that rang when LimitBell closed, until they ring again.
     @ObservationIgnored private var unanswered: Set<String> = []
-    /// The usage alarms that start to ring at the end of this check.
+    @ObservationIgnored private var taskWatch = TaskWatch(now: .now)
+    /// The usage alarms, and those for tasks, that start to ring at the end of this check.
     @ObservationIgnored private var reached: [PlannedAlarm] = []
     @ObservationIgnored private var pause: AnswerPause
     /// macOS shows no notification for an alarm that rings now, so the window shows it.
@@ -62,6 +71,9 @@ import SwiftUI
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private let ringer = Ringer()
     @ObservationIgnored let alarmWindow = AlarmWindow()
+    @ObservationIgnored let banner = BannerWindow()
+    /// The single tasks of the last banner.
+    @ObservationIgnored private var bannerTasks: (tasks: [FinishedTask], date: Date) = ([], .distantPast)
 
     @ObservationIgnored private let dataDirectory: URL
 
@@ -95,6 +107,9 @@ import SwiftUI
         pause = AnswerPause(rows: alarms.rows)
         savedLists = Self.lists(alarms).merging(["ringingAlarms": wereRinging]) { $1 }
         unanswered = Set(wereRinging.map(\.id))
+        finishedTasks = load("finishedTasks") ?? []
+        hasSeenCodexTask = defaults.bool(forKey: "hasSeenCodexTask")
+        banner.alarmFrame = { [alarmWindow] in alarmWindow.frame }
         // Fixes the identity of the first account, which the alarms and saved usage refer to.
         save(preferences, key: "preferences")
         save(watch, key: "usageProgress")
@@ -108,6 +123,7 @@ import SwiftUI
         for account in preferences.accounts where bridgeStatus[account.id] == .connected {
             try? bridge(for: account)?.installScript()
         }
+        for (hooks, status) in taskStatus where status == .connected { try? hooks.installScript() }
         // An alarm can be due right now. Then it matters if macOS has already shown a notification for it.
         Task { await notifications.updateStatus(); refresh() }
         let timer = Timer(timeInterval: 5, repeats: true) { _ in
@@ -158,6 +174,7 @@ import SwiftUI
         bridgeStatus[account.id] = nil
         preferences.accounts.removeAll { $0.id == account.id }
         if selectedAccount == account.id { selectedAccount = preferences.accounts.first?.id }
+        disconnectHiddenTasks()
     }
 
     /// Another folder is another login, so the old numbers go.
@@ -166,7 +183,7 @@ import SwiftUI
         clearUsage(account)
         problems[account.id] = nil
         binding(for: account).wrappedValue.folder = folder
-        refreshBridgeStatus()
+        disconnectHiddenTasks()
         refresh()
     }
 
@@ -248,6 +265,7 @@ import SwiftUI
         defer { isRefreshing = false }
 
         let now = Date()
+        checkTasks(now: now)
         // Due alarms go first: planning again drops everything in the past.
         var due: [PlannedAlarm] = []
         change {
@@ -459,6 +477,8 @@ import SwiftUI
 
     func refreshBridgeStatus() {
         for account in preferences.accounts { bridgeStatus[account.id] = bridge(for: account)?.status }
+        let status = Dictionary(uniqueKeysWithValues: taskHooks.map { ($0, $0.status) })
+        if status != taskStatus { taskStatus = status }
     }
 
     func setConnected(_ connect: Bool, _ account: Account) {
@@ -471,6 +491,99 @@ import SwiftUI
             problems[account.id] = error.localizedDescription
         }
         refreshBridgeStatus()
+    }
+
+    // MARK: Tasks of Claude Code and Codex
+
+    /// For the login folders of all accounts, or for the usual one of each tool.
+    var taskHooks: [TaskHooks] {
+        TaskTool.allCases.flatMap { tool in
+            let accounts = preferences.accounts.filter { $0.provider.source == (tool == .claude ? .claudeTool : .codexTool) }
+            var folders: [URL] = []
+            for folder in (accounts.isEmpty ? [Account(provider: tool == .claude ? .claude : .codex)] : accounts).compactMap(\.folderURL) where !folders.contains(folder) {
+                folders.append(folder)
+            }
+            return folders.map { TaskHooks(tool: tool, loginFolder: $0, dataDirectory: dataDirectory) }
+        }
+    }
+
+    var connectedTools: [TaskTool] { TaskTool.allCases.filter { tool in taskStatus.contains { $0.key.tool == tool && $0.value == .connected } } }
+
+    func setTasksConnected(_ connect: Bool, _ hooks: TaskHooks) {
+        let before = connectedTools
+        do {
+            taskProblem = nil
+            if connect, hooks.tool == .codex, !before.contains(.codex) {
+                // What an earlier connection has left says nothing about this one.
+                try? FileManager.default.removeItem(at: hooks.eventsURL)
+                hasSeenCodexTask = false
+            }
+            if connect { try hooks.connect() } else { try hooks.disconnect() }
+        } catch {
+            taskProblem = (hooks, error.localizedDescription)
+        }
+        refreshBridgeStatus()
+        // What happened before does not count.
+        if before.isEmpty { taskWatch = TaskWatch(now: .now) }
+        refresh()
+    }
+
+    /// Settings shows only the folders of the accounts, so the user could not disconnect another one.
+    private func disconnectHiddenTasks() {
+        for (hooks, status) in taskStatus where status == .connected && !taskHooks.contains(hooks) { try? hooks.disconnect() }
+        refreshBridgeStatus()
+    }
+
+    private func checkTasks(now: Date) {
+        let tools = connectedTools
+        guard !tools.isEmpty else {
+            // The tool can be writing its settings right now.
+            if taskStatus.values.contains(.unreadableSettings) { return }
+            change { $0.updateTasks { _ in nil } }
+            (runningTasks, finishedTasks) = ([:], [])
+            return
+        }
+        let sessions = tools.flatMap { tool in
+            let folder = TaskHooks(tool: tool, loginFolder: dataDirectory, dataDirectory: dataDirectory).eventsURL, sessions = TaskSession.load(from: folder, tool: tool)
+            TaskSession.cleanUp(sessions, in: folder, now: now)
+            return sessions
+        }
+        if !hasSeenCodexTask, sessions.contains(where: { $0.tool == .codex }) { hasSeenCodexTask = true }
+        let report = taskWatch.update(sessions, minutes: preferences.taskMinutes, now: now)
+        let running = Dictionary(grouping: report.working.values, by: \.self).mapValues(\.count)
+        if runningTasks != running { runningTasks = running }
+        change { taskWatch.goOn($0.update(with: report, now: now)) }
+        let recent = report.finished.reversed() + finishedTasks.filter { old in !report.finished.contains { $0.id == old.id } }
+        finishedTasks = Array(recent.filter { now.timeIntervalSince($0.date) < 86400 }.prefix(5))
+
+        for (how, alarm) in preferences.taskNotices(report, shown: shownTasks, now: now) {
+            if how == .alarm {
+                change { $0.makeWay(for: alarm) }
+                reached.append(alarm)
+                if alarm.id == PlannedAlarm.allTasksID { banner.drop(PlannedAlarm.eachTaskID) }
+            } else {
+                showBanner(alarm)
+            }
+        }
+    }
+
+    private func shownTasks(_ how: TaskNotice) -> [FinishedTask] {
+        if how == .alarm { return (alarms.ringing + alarms.plan + alarms.missed).first { $0.baseID == PlannedAlarm.eachTaskID }?.tasks ?? [] }
+        let isShown = notifications.isAuthorized ? bannerTasks.date.timeIntervalSinceNow > -BannerWindow.length : banner.contains(PlannedAlarm.eachTaskID)
+        return isShown ? bannerTasks.tasks : []
+    }
+
+    /// Silent. As a notification of macOS if the user and macOS permit it, or else in a small window.
+    private func showBanner(_ message: PlannedAlarm) {
+        if message.id == PlannedAlarm.eachTaskID { bannerTasks = (message.tasks ?? [], .now) }
+        Task {
+            await notifications.updateStatus()
+            guard notifications.isAuthorized else { return banner.show(message) }
+            var message = message
+            // An alarm with the same id must stay in the list of macOS.
+            message.id = "banner.\(message.id)"
+            notifications.deliver(message, soundName: nil)
+        }
     }
 
     private func save(_ value: some Encodable, key: String) {

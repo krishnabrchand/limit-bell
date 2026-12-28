@@ -55,6 +55,13 @@ extension Preferences {
 
     /// False for a usage alarm whose level, limit or account the user has removed in the meantime.
     func wants(_ alarm: PlannedAlarm) -> Bool {
+        switch alarm.baseID {
+        case PlannedAlarm.eachTaskID: return eachTaskNotice == .alarm
+        // The end of the last task belongs to both choices, and the alarm goes before the banner.
+        case PlannedAlarm.allTasksID: return allTasksNotice == .alarm || allTasksNotice == .banner && eachTaskNotice == .alarm
+        case PlannedAlarm.waitingID: return waitingNotice == .alarm
+        default: break
+        }
         guard let level = alarm.level else { return true }
         return accounts.contains { account in
             LimitKind.allCases.contains {

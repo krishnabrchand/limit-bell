@@ -348,6 +348,7 @@ enum Snapshots {
         capture(PanelView().environment(withoutFile), folder.appending(path: "panel-unreadable-no-file.png"))
         let usageAlarms = usageAlarms(to: folder)
         let adjust = adjust(to: folder)
+        let tasks = tasks(to: folder)
         let result = """
         menu bar: \(store.menuBarText ?? "nil")
         rang: \(rang), window: \(window != nil), stopped: \(stopWorks), switched off: \(switchedOff)
@@ -368,6 +369,7 @@ enum Snapshots {
         \(longText)
         \(usageAlarms)
         \(adjust)
+        \(tasks)
         account removal works: \(removalWorks)
         unreadable settings kept in a file: \(inFile), or else in the defaults: \(inDefaults), new start: \(restarted.preferences.accounts.count == 1), message until OK: \(messageWorks), none on a normal start: \(store.keptSettings == nil)
         notifications authorized: \(store.notifications.isAuthorized), denied: \(store.notifications.isDenied)

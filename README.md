@@ -1,6 +1,6 @@
 # LimitBell
 
-LimitBell is a small Mac app that shows how much of your AI plan you have used. It works with Claude, Codex, ChatGPT and Gemini. It also shows when your limits start again. It can ring an alarm at that time, and also when you have used as much as you choose, for example 40% or 60%. You no longer have to guess, or open each service to check.
+LimitBell is a small Mac app that shows how much of your AI plan you have used. It works with Claude, Codex, ChatGPT and Gemini. It also shows when your limits start again. It can ring an alarm at that time, and also when you have used as much as you choose, for example 40% or 60%. If you want, it also tells you when your Claude Code and Codex tasks are done. You no longer have to guess, or open each service to check.
 
 <img src="docs/images/panel-one-account.png" alt="The LimitBell panel with one Claude account: two usage bars, reset times, and alarms" width="340">
 
@@ -173,7 +173,7 @@ Your accounts, times and alarms stay.
 
 Do the steps in this order.
 
-1. **Disconnect the status line**, if you connected it. Open **Settings > Accounts**, select each Claude account, and click **Disconnect** next to **Status line (optional)**. This gives Claude Code its old setting back. If you never clicked **Connect**, skip this step. If you do not see the row, see [The status line row is missing](#the-status-line-row-is-missing).
+1. **Disconnect the status line**, if you connected it. Open **Settings > Accounts**, select each Claude account, and click **Disconnect** next to **Status line (optional)**. This gives Claude Code its old setting back. If you never clicked **Connect**, skip this step. If you do not see the row, see [The status line row is missing](#the-status-line-row-is-missing). Do the same in **Settings > Tasks** for each tool that you connected.
 2. In **Settings > General**, turn off **Open at login**.
 3. Click the bell, then the power button, to quit LimitBell.
 4. Move **LimitBell** from Applications to the Trash.
@@ -189,16 +189,17 @@ Do the steps in this order.
 
 Did you delete the app before step 1? Install it again, click **Disconnect**, and then uninstall it.
 
-If you connected the status line, the backups of your Claude Code settings stay in `~/.claude`, or in the folder of the second login. They do no harm. The table below shows their names.
+If you connected the status line or the tasks, the backups of the changed files stay in `~/.claude` and `~/.codex`, or in the folder of the second login. They do no harm. The table below shows their names.
 
 ### Where LimitBell keeps its data
 
 | Place | What is in it |
 | --- | --- |
 | `~/Library/Preferences/app.limitbell.LimitBell.plist` | Your accounts, reset times, alarms, choices, and the last numbers |
-| `~/Library/Application Support/LimitBell/` | An empty work folder for Claude Code, and the files for the optional status line |
+| `~/Library/Application Support/LimitBell/` | An empty work folder for Claude Code, and the files for the optional status line and the tasks |
 | `~/Library/Application Support/LimitBell/unreadable-settings-<date>.json` | Only if LimitBell could not read your settings: a copy of them. See [the question about lost accounts](#questions) |
-| `~/.claude/settings.json.limitbell-<date>.bak` | Backups of your Claude Code settings. LimitBell makes one each time you connect or disconnect the status line. For a second login they are in that login's folder |
+| `~/.claude/settings.json.limitbell-<date>.bak` | Backups of your Claude Code settings. LimitBell makes one each time you connect or disconnect the status line or the tasks. For a second login they are in that login's folder |
+| `~/.codex/hooks.json.limitbell-<date>.bak` | Backups of your Codex hooks. LimitBell makes one each time you connect or disconnect the Codex tasks, if the file was there before |
 
 ## 6. First setup
 
@@ -363,6 +364,57 @@ Good to know:
 - You see **Usage alarms** only where LimitBell gets real numbers. Gemini does not have them, and accounts where you set the times yourself do not have them either.
 - If you sign in with another account in the same folder, click **Clear saved usage** in **Settings > Accounts**. Your percentages stay, and the usage alarms start again for the new account. LimitBell cannot notice the change by itself, so without this click a usage alarm can stay silent until the next reset.
 
+### Know when Claude and Codex tasks are done
+
+If you give Claude Code or Codex a long task, or several at once, LimitBell can tell you when one of them is done, or when all are. It also waits for the agents that work in the background.
+
+<img src="docs/images/claude-tasks-window.png" alt="The alarm window: All Claude tasks are done, 2 tasks, 4 minutes, with the buttons Stop and Snooze" width="380">
+
+1. Open **Settings > Tasks**.
+2. Click **Connect** next to **Claude Code**, **Codex**, or both. This adds a few entries, called *hooks*, to a file of the tool: `settings.json` of Claude Code, or `hooks.json` of Codex. If the file is there, LimitBell makes a backup next to it first. Your other settings and hooks stay. **Disconnect** removes only these entries. For Codex, there is [one more step](#allow-the-hooks-in-codex).
+3. Choose **Off**, **Banner** or **Alarm** for each moment:
+
+| Moment | At the start |
+| --- | --- |
+| **When each task finishes** | Off |
+| **When all tasks are finished** | Alarm |
+| **When a task waits for your answer** | Off |
+
+4. Choose how long the work must take, at the start 2 minutes. LimitBell does not tell you about shorter work. With 0, every reply counts.
+
+The choices are the same for both tools. **All tasks** means the tasks of Claude Code and Codex together. The message says which tool it was, for example **Codex finished: website**.
+
+An **alarm** has a sound and a window with **Stop** and **Snooze**. A **banner** is a small, silent message at the top right. It goes away after about 6 seconds, or when you click it. It stays while the pointer is on it.
+
+<img src="docs/images/claude-tasks-banner.png" alt="A banner: 3 Claude tasks finished, with the names of the projects" width="340">
+
+The panel shows how many tasks run now. Below that, you see the last five that are done, and when.
+
+#### Allow the hooks in Codex
+
+Codex runs new hooks only after you allow them. LimitBell cannot do this for you. Until then, **Settings > Tasks** shows **Waiting for the first task**.
+
+1. Close Codex and open it again in Terminal. It says **Hooks need review**.
+2. Choose **Review hooks** to look at them. The ones from LimitBell have `LimitBell/codex-tasks/hook.zsh` in their command.
+3. If all hooks in the list are fine for you, choose **Trust all and continue**. You can also type `/hooks` in Codex at any time.
+4. Give Codex a small task. The text in Settings then changes to **Connected**.
+
+**The Codex part was tested without a real account:** with the real Codex tool in Terminal and its app server (version 0.172.0), and a small local program that plays the answers of the AI. It was not tested with a real Codex plan or in the ChatGPT app.
+
+#### Good to know
+
+- **It covers work on this Mac:** Claude Code in Terminal, in an editor, and in the Code tab of the Claude desktop app, and Codex on this Mac. It does not cover normal chats or tasks in the cloud.
+- **One task** is one session of Claude Code or Codex, from your message to the end of the work. LimitBell calls it by the name of its project folder. In a git worktree, this is the name of the worktree folder.
+- If several tasks finish close together, you get one message. The end of the last task is also the end of all, so you get only one message for it too. If one choice is **Banner** and the other **Alarm**, the alarm rings.
+- A task that waits for your answer is not done. LimitBell tells you about a question if you do not answer it for some seconds. If you chose **Alarm**, click **Stop** in LimitBell too after you answer.
+- A command that Claude started in the background, for example a server, does not count as work. The message then says that it still runs. For Codex it does not say so, because Codex does not tell.
+- Codex does not say when a task stops with an error. LimitBell sees that a request failed and that no new one follows, and tells you after about 20 seconds.
+- Codex does not say when you have answered its question. If you allow a command at once and it runs for a long time, you can still get the message that Codex waits.
+- You get no message about a task that you stop or close yourself.
+- If a task starts to work again while its alarm rings or is snoozed, the alarm goes away. It rings again when the work is done.
+- After **Connect**, a task that already runs counts from your next message in it. If it is not counted, close it and open it again.
+- LimitBell saves only the time, the kind of event, the name of the project folder, and the kinds of background tasks. It does not save your messages or the answers.
+
 ### Add your own alarm
 
 You can set an alarm for anything, not only for your limits.
@@ -461,7 +513,7 @@ With two or more accounts in the menu bar, each number has a name, for example `
 2. Click **Remove account**.
 3. The card asks **Remove this account and its alarms?** Click **Remove**.
 
-LimitBell forgets the times, reset alarms and usage alarms of this account. If the status line was connected, LimitBell disconnects it. Your real account at the provider does not change.
+LimitBell forgets the times, reset alarms and usage alarms of this account. If the status line was connected, LimitBell disconnects it. It also disconnects the tasks of this login, unless another account uses the same login. Your real account at the provider does not change.
 
 ## 8. Several accounts at one provider
 
@@ -606,6 +658,9 @@ If you see another message, it comes from macOS. Start the tool once in Terminal
 | **Claude Code's settings.json is not valid JSON. LimitBell did not change it.** | The same problem as above |
 | **You already have a status line. LimitBell keeps it: …** | Information only. Your own status line keeps working if you connect |
 | **“disableAllHooks” is on in these Claude Code settings. It also turns off the status line, so no usage arrives.** | The status line cannot work with this Claude Code setting. The normal way to get numbers still works. Turn the setting off, or click **Disconnect** next to **Status line (optional)** |
+| Tasks: **settings.json is not valid** or **hooks.json is not valid** | This file of Claude Code or Codex has an error in its text, or its hooks have an unusual form. LimitBell does not touch it. Correct the file, or ask someone technical |
+| Tasks: **Waiting for the first task** | No Codex task has reached LimitBell yet. Allow the hooks in Codex. See [Allow the hooks in Codex](#allow-the-hooks-in-codex) |
+| **“disableAllHooks” is on in this file. So Claude Code does not tell LimitBell anything.** | LimitBell cannot see Claude tasks with this Claude Code setting. Turn the setting off, or click **Disconnect** |
 | **Allow LimitBell in System Settings > General > Login Items.** | macOS needs your permission for **Open at login**. Turn LimitBell on there |
 | **LimitBell shows no bars and rings no reset or usage alarms for this account.** | You chose **No limits** for this account |
 | **Google offers no official way for other apps to read Gemini usage…** | Set the Gemini times with **Adjust** in the panel |
@@ -678,10 +733,14 @@ LimitBell does not send them to anyone.
 - **It depends on other tools.** An update of Claude Code or Codex can stop the numbers until LimitBell is updated.
 - **Gemini is manual.** You set the times, and there is no percentage.
 - **Notifications may not work.** This version is not signed with an Apple developer account. In a test, macOS refused notifications for it. Alarms then open a LimitBell window, and ring only while the app is running. A proper signature probably fixes this, but that is not confirmed.
+- **Banners are drawn by LimitBell.** This has the same reason. If macOS permits notifications one day, LimitBell uses them by itself, and you do not have to change a setting.
 - **A sleeping Mac does not ring.** If notifications are off and an alarm is more than one hour late, it does not ring. The panel shows it as **Missed**.
 - **macOS blocks a downloaded copy the first time.** See [Install from a zip file](#install-from-a-zip-file).
 - **There is no automatic update.** You replace the app yourself.
 - **The backup for Claude does not work for every plan.** See [the Claude status line](#optional-the-claude-status-line).
+- **Tasks can be missed.** A task that sends no news for 12 hours does not count any more. If Claude Code or Codex is stopped by force, you get no message about its task.
+- **Codex tasks can end late.** If Codex closes one of its agents before the agent is done, it does not tell. LimitBell then waits up to one hour for this agent.
+- **Codex tasks were tested only with a stand-in for the AI,** not with a real account.
 - **The Claude desktop app is not enough.** LimitBell cannot use its login.
 - **Not everything was tested with real accounts.** Plans with only a weekly limit and free plans were tested with sample data only.
 
@@ -709,7 +768,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 105 tests in 14 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 128 tests in 16 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -752,6 +811,9 @@ Xcode finds new files in these folders by itself.
 | `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
 | `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
 | `StatusLineBridge.swift` | Connects and disconnects the Claude Code status line. Contains the script for it |
+| `TaskHooks.swift` | Adds the hooks for the tasks of Claude Code and Codex and removes them. Contains the scripts for them. Codex asks the user again if a hook changes, so its commands and their order must stay the same |
+| `ToolSettingsFile.swift` | Reads and writes the `settings.json` of Claude Code and the `hooks.json` of Codex, with a backup |
+| `TaskWatch.swift` | Which tasks work, wait or are done, and when to show a banner or ring |
 | **`LimitBell/`** | **The app** |
 | `LimitBellApp.swift` | Start of the app, menu bar text, and debug arguments |
 | `AppStore.swift` | Holds the state, asks the tools, plans and rings the alarms |
@@ -760,10 +822,11 @@ Xcode finds new files in these folders by itself.
 | `DurationField.swift` | The fields for days, hours and minutes, and the number field that the usage alarms use too |
 | `NotificationScheduler.swift` | Gives planned alarms to macOS |
 | `AlarmWindow.swift` | The window that replaces a notification |
-| `Snapshots.swift`, `InputCheck.swift`, `UsageAlarmCheck.swift`, `AdjustCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, usage alarms, the **Adjust** button, and the buttons of ringing alarms |
+| `BannerWindow.swift` | The silent banner that replaces a notification without sound |
+| `Snapshots.swift`, `InputCheck.swift`, `UsageAlarmCheck.swift`, `AdjustCheck.swift`, `TaskCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, usage alarms, the **Adjust** button, tasks, and the buttons of ringing alarms |
 | **`LimitBellTests/`** | **The tests** |
 
-The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline).
+The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline). The hooks are documented too, for [Claude Code](https://code.claude.com/docs/en/hooks) and for [Codex](https://learn.chatgpt.com/docs/hooks).
 
 ### Debug arguments
 

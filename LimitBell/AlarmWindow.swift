@@ -5,6 +5,7 @@ import SwiftUI
 final class AlarmWindow {
     private var panel: NSPanel?
     var contentView: NSView? { panel?.contentView }
+    var frame: NSRect? { panel?.frame }
 
     /// Opens the window, or changes what it shows. Returns true if the buttons are now in another place on the screen.
     func show(_ alarm: PlannedAlarm, waiting: Int, snoozeMinutes: Int, onStop: @escaping () -> Void, onSnooze: @escaping () -> Void) -> Bool {

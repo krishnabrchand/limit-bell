@@ -39,6 +39,9 @@ struct PanelView: View {
                         if store.preferences.accounts.isEmpty {
                             Text("Add an account to see its limits.").foregroundStyle(.secondary)
                         }
+                        if !store.connectedTools.isEmpty {
+                            TasksSection(now: now).padding(.horizontal, 4)
+                        }
                         CustomAlarmsSection(now: now, editing: editedAlarm) { scroll.scrollTo($0) }.padding(.horizontal, 4)
                         if store.notifications.isDenied { DeniedHint().padding(.horizontal, 4) }
                     }
@@ -245,7 +248,7 @@ private struct RingingBanner: View {
 
     var body: some View {
         HStack {
-            Label { AlarmTitle(alarm: alarm, lines: 2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
+            Label { AlarmTitle(alarm: alarm, lines: alarm.baseID.hasPrefix("tasks.") ? 3 : 2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
                 .fontWeight(.semibold)
             Spacer()
             Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.answer(.ringing, alarm) { store.snooze(alarm) } }.fixedSize()
@@ -309,6 +312,32 @@ private struct KeptSettingsMessage: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.2), in: .rect(cornerRadius: 8))
+    }
+}
+
+/// How many tasks of Claude Code and Codex run, and the last ones that are done.
+private struct TasksSection: View {
+    @Environment(AppStore.self) private var store
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(TaskWatch.text(running: store.runningTasks, connected: store.connectedTools), systemImage: "checklist").font(.callout)
+            ForEach(store.finishedTasks) { task in
+                HStack(spacing: 6) {
+                    Image(systemName: task.hasFailed ? "exclamationmark.triangle.fill" : "checkmark").frame(width: 18)
+                        .foregroundStyle(task.hasFailed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .accessibilityLabel(task.hasFailed ? "Stopped with an error" : "Finished")
+                    Text(task.name.isEmpty ? "Unknown project" : task.name).lineLimit(1).truncationMode(.middle).help(task.name)
+                    if store.connectedTools.count > 1 { Text(task.tool.name).foregroundStyle(.tertiary).fixedSize() }
+                    Spacer()
+                    Text(Format.moment(task.date, now: now)).monospacedDigit().fixedSize()
+                }
+                .font(.caption)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .foregroundStyle(.secondary)
     }
 }
 

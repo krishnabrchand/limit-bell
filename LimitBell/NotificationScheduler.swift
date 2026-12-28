@@ -22,6 +22,9 @@ import UserNotifications
     }
 
     func updateStatus() async {
+        #if DEBUG
+        if actsAsAuthorized { return }
+        #endif
         let status = await center.notificationSettings().authorizationStatus
         let authorized = status == .authorized || status == .provisional
         if authorized && !isAuthorized { scheduled = nil } // schedule again now that it is permitted
@@ -65,8 +68,8 @@ import UserNotifications
         scheduledSound = soundName
     }
 
-    /// Shows the notification at once. It replaces an older one of the same limit.
-    func deliver(_ alarm: PlannedAlarm, soundName: String) {
+    /// Shows the notification at once. It replaces an older one of the same limit. Without a sound name, it is a silent banner without buttons.
+    func deliver(_ alarm: PlannedAlarm, soundName: String?) {
         #if DEBUG
         delivered.append(alarm)
         #endif
@@ -77,14 +80,16 @@ import UserNotifications
     #if DEBUG
     /// For the checks, because macOS does not allow notifications for this build.
     @ObservationIgnored private(set) var delivered: [PlannedAlarm] = []
-    func actAsAuthorized() { isAuthorized = true }
+    @ObservationIgnored private var actsAsAuthorized = false
+    func actAsAuthorized() { (isAuthorized, actsAsAuthorized) = (true, true) }
     #endif
 
-    private func content(_ alarm: PlannedAlarm, _ soundName: String) -> UNNotificationContent {
+    private func content(_ alarm: PlannedAlarm, _ soundName: String?) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         // macOS cuts a long title off at the end, where the percentage is.
         content.title = alarm.usageParts == nil ? alarm.title : alarm.title(upTo: 40)
         content.body = alarm.body
+        guard let soundName else { return content }
         content.categoryIdentifier = "alarm"
         content.userInfo = alarm.userInfo
         content.sound = UNNotificationSound(named: UNNotificationSoundName("\(soundName).aiff"))

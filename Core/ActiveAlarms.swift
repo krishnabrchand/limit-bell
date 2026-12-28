@@ -107,9 +107,24 @@ struct ActiveAlarms: Equatable {
         plan.removeAll { $0.id == alarm.id }
     }
 
-    /// Drops the alarms whose own alarm or account the user has deleted.
+    /// Drops the alarms whose own alarm or account the user has deleted. The alarms for tasks belong to none.
     mutating func keepOnly(owners: [UUID]) {
-        drop { alarm in !owners.contains { alarm.id.contains($0.uuidString) } }
+        drop { alarm in !alarm.baseID.hasPrefix("tasks.") && !owners.contains { alarm.id.contains($0.uuidString) } }
+    }
+
+    /// Changes the alarms for tasks where they are, or drops them.
+    mutating func updateTasks(_ change: (PlannedAlarm) -> PlannedAlarm?) {
+        func changed(_ list: [PlannedAlarm]) -> [PlannedAlarm] { list.compactMap { $0.baseID.hasPrefix("tasks.") ? change($0) : $0 } }
+        (plan, ringing, snoozed, missed, unanswered) = (changed(plan), changed(ringing), changed(snoozed), changed(missed), changed(unanswered))
+    }
+
+    /// The new alarm for tasks replaces an older one that waits. One that rings gets the new text in `ring`.
+    /// "All done" also replaces the one for single tasks.
+    mutating func makeWay(for alarm: PlannedAlarm) {
+        plan.removeAll { $0.baseID == alarm.baseID }
+        snoozed.removeAll { $0.baseID == alarm.baseID }
+        missed.removeAll { $0.baseID == alarm.baseID }
+        if alarm.baseID == PlannedAlarm.allTasksID { drop { $0.baseID == PlannedAlarm.eachTaskID } }
     }
 
     mutating func drop(where isOver: (PlannedAlarm) -> Bool) {

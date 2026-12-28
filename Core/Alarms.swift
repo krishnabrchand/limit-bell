@@ -94,6 +94,8 @@ struct PlannedAlarm: Codable, Equatable, Identifiable {
     var expires: Date?
     /// Only for a reset alarm: the user has set the reset by hand.
     var isManual: Bool?
+    /// Only for the end of tasks: which ones.
+    var tasks: [FinishedTask]?
 
     /// The id without the mark of a snooze.
     var baseID: String { id.hasPrefix("snooze.") ? String(id.dropFirst("snooze.".count)) : id }
@@ -101,7 +103,7 @@ struct PlannedAlarm: Codable, Equatable, Identifiable {
     /// The same alarm, once more at another time. Snoozing it again replaces it.
     func snoozed(until date: Date) -> PlannedAlarm {
         PlannedAlarm(id: "snooze.\(baseID)", title: titleAfterSnooze ?? title, body: level == nil ? body : UsageAlarm.body(reset: expires, now: date),
-                     fireDate: date, level: level, expires: expires)
+                     fireDate: date, level: level, expires: expires, tasks: tasks)
     }
 }
 

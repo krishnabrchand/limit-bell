@@ -138,7 +138,14 @@ struct Preferences: Codable, Equatable {
     var ringUntilStopped = false
     var snoozeMinutes = 10
     var menuBarStyle = MenuBarStyle.percent
+    /// These count only while the tasks of a tool are connected.
+    var eachTaskNotice = TaskNotice.off
+    var allTasksNotice = TaskNotice.alarm
+    var waitingNotice = TaskNotice.off
+    /// Shorter work counts for none of them.
+    var taskMinutes = 2
 
+    static let taskMinutesRange = 0...300
     static let snoozeRange = 1...300
 
     init() {}
@@ -153,6 +160,12 @@ struct Preferences: Codable, Equatable {
         if let name = try? c.decode(String.self, forKey: .soundName) { soundName = name }
         if let rings = try? c.decode(Bool.self, forKey: .ringUntilStopped) { ringUntilStopped = rings }
         if let style = try? c.decode(MenuBarStyle.self, forKey: .menuBarStyle) { menuBarStyle = style }
+        if let notice = try? c.decode(TaskNotice.self, forKey: .eachTaskNotice) { eachTaskNotice = notice }
+        if let notice = try? c.decode(TaskNotice.self, forKey: .allTasksNotice) { allTasksNotice = notice }
+        if let notice = try? c.decode(TaskNotice.self, forKey: .waitingNotice) { waitingNotice = notice }
+        if let minutes = try? c.decode(Int.self, forKey: .taskMinutes) {
+            taskMinutes = min(max(minutes, Self.taskMinutesRange.lowerBound), Self.taskMinutesRange.upperBound)
+        }
         if let minutes = try? c.decode(Int.self, forKey: .snoozeMinutes) {
             snoozeMinutes = min(max(minutes, Self.snoozeRange.lowerBound), Self.snoozeRange.upperBound)
         }

@@ -3,19 +3,17 @@ import Foundation
 /// Connects LimitBell to the Claude Code status line, and disconnects it again.
 /// An existing status line is kept: the script passes its input on and prints its output.
 struct StatusLineBridge {
-    enum Status: Equatable { case notConnected, connected, claudeCodeMissing, unreadableSettings }
-    struct BridgeError: LocalizedError { var errorDescription: String? }
-
     var claudeDirectory = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude")
     var dataDirectory = URL.applicationSupportDirectory.appending(path: "LimitBell")
 
-    var settingsURL: URL { claudeDirectory.appending(path: "settings.json") }
+    private var file: ToolSettingsFile { ToolSettingsFile(folder: claudeDirectory) }
+    var settingsURL: URL { file.url }
     var usageURL: URL { dataDirectory.appending(path: "usage.json") }
     var scriptURL: URL { dataDirectory.appending(path: "statusline.sh") }
     private var previousCommandURL: URL { dataDirectory.appending(path: "previous-command") }
     private var previousStatusLineURL: URL { dataDirectory.appending(path: "previous-statusline.json") }
 
-    var command: String { "/bin/sh '" + scriptURL.path.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+    var command: String { "/bin/sh " + scriptURL.path.shellQuoted }
 
     static let script = #"""
     #!/bin/sh
@@ -51,34 +49,22 @@ struct StatusLineBridge {
     echo
     """# + "\n"
 
-    private func readSettings() throws -> [String: Any] {
-        guard FileManager.default.fileExists(atPath: settingsURL.path) else { return [:] }
-        let data = try Data(contentsOf: settingsURL)
-        if data.isEmpty { return [:] }
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw BridgeError(errorDescription: "Claude Code's settings.json is not valid JSON. LimitBell did not change it.")
-        }
-        return object
-    }
-
     private func isOurs(_ statusLine: Any?) -> Bool {
         guard let other = (statusLine as? [String: Any])?["command"] as? String else { return false }
         return other == command || other.contains(scriptURL.path)
     }
 
-    var status: Status {
-        guard FileManager.default.fileExists(atPath: claudeDirectory.path) else { return .claudeCodeMissing }
-        guard let settings = try? readSettings() else { return .unreadableSettings }
+    var status: ToolSettingsFile.Connection {
+        guard file.folderExists else { return .folderMissing }
+        guard let settings = try? file.read() else { return .unreadableSettings }
         return isOurs(settings["statusLine"]) ? .connected : .notConnected
     }
 
     /// The status line of another tool that would be kept when connecting.
     var otherCommand: String? {
-        guard let line = (try? readSettings())?["statusLine"] as? [String: Any], !isOurs(line) else { return nil }
+        guard let line = (try? file.read())?["statusLine"] as? [String: Any], !isOurs(line) else { return nil }
         return line["command"] as? String
     }
-
-    var hooksDisabled: Bool { (try? readSettings())?["disableAllHooks"] as? Bool == true }
 
     func installScript() throws {
         try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
@@ -87,10 +73,10 @@ struct StatusLineBridge {
     }
 
     func connect() throws {
-        guard FileManager.default.fileExists(atPath: claudeDirectory.path) else {
-            throw BridgeError(errorDescription: "The folder \(claudeDirectory.path) does not exist.")
+        guard file.folderExists else {
+            throw ToolSettingsFile.Problem(errorDescription: "The folder \(claudeDirectory.path) does not exist.")
         }
-        var settings = try readSettings()
+        var settings = try file.read()
         try installScript()
         guard !isOurs(settings["statusLine"]) else { return }
 
@@ -111,11 +97,11 @@ struct StatusLineBridge {
         statusLine["type"] = "command"
         statusLine["command"] = command
         settings["statusLine"] = statusLine
-        try write(settings)
+        try file.write(settings)
     }
 
     func disconnect() throws {
-        var settings = try readSettings()
+        var settings = try file.read()
         guard isOurs(settings["statusLine"]) else { return }
         if let data = try? Data(contentsOf: previousStatusLineURL),
            let previous = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -123,30 +109,8 @@ struct StatusLineBridge {
         } else {
             settings["statusLine"] = nil
         }
-        try write(settings)
+        try file.write(settings)
         try? FileManager.default.removeItem(at: previousCommandURL)
         try? FileManager.default.removeItem(at: previousStatusLineURL)
-    }
-
-    /// Backs up settings.json next to itself, then replaces it. Follows a symbolic link and keeps permissions.
-    private func write(_ settings: [String: Any]) throws {
-        let fm = FileManager.default
-        let target = settingsURL.resolvingSymlinksInPath()
-        var permissions: Any?
-        if fm.fileExists(atPath: target.path) {
-            permissions = try fm.attributesOfItem(atPath: target.path)[.posixPermissions]
-            let stamp = Format.fileStamp(Date())
-            var backup = claudeDirectory.appending(path: "settings.json.limitbell-\(stamp).bak")
-            var n = 1
-            while fm.fileExists(atPath: backup.path) {
-                n += 1
-                backup = claudeDirectory.appending(path: "settings.json.limitbell-\(stamp)-\(n).bak")
-            }
-            try fm.copyItem(at: target, to: backup)
-        }
-        var data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        data.append(0x0A)
-        try data.write(to: target, options: .atomic)
-        if let permissions { try fm.setAttributes([.posixPermissions: permissions], ofItemAtPath: target.path) }
     }
 }

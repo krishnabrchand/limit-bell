@@ -8,6 +8,7 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             AccountsView().tabItem { Label("Accounts", systemImage: "person.2") }.tag("accounts")
+            TasksView().tabItem { Label("Tasks", systemImage: "checklist") }.tag("tasks")
             GeneralView().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
         }
         .frame(width: 660, height: 500)
@@ -145,7 +146,7 @@ struct AccountDetail: View {
         let bridge = store.bridge(for: account)
         LabeledContent {
             HStack {
-                Text(statusText(status))
+                Text((status ?? .notConnected).title(.claude))
                 if status == .connected {
                     Button("Disconnect") { store.setConnected(false, account) }
                 } else {
@@ -158,7 +159,7 @@ struct AccountDetail: View {
             Text("Also updates after each reply in a terminal.")
         }
         if let other = bridge?.otherCommand, store.preferences.accountSharingFolder(with: account) == nil { note("You already have a status line. LimitBell keeps it: \(other)") }
-        if status == .connected && bridge?.hooksDisabled == true {
+        if status == .connected, let bridge, ToolSettingsFile(folder: bridge.claudeDirectory).hooksDisabled {
             Text("“disableAllHooks” is on in these Claude Code settings. It also turns off the status line, so no usage arrives.")
                 .font(.callout).foregroundStyle(.orange)
         }
@@ -170,15 +171,6 @@ struct AccountDetail: View {
     }
 
     private func note(_ text: String) -> some View { Text(text).font(.callout).foregroundStyle(.secondary) }
-
-    private func statusText(_ status: StatusLineBridge.Status?) -> String {
-        switch status {
-        case .connected: "Connected"
-        case .claudeCodeMissing: "Folder not found"
-        case .unreadableSettings: "settings.json is not valid"
-        case .notConnected, nil: "Not connected"
-        }
-    }
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
@@ -197,6 +189,93 @@ struct AccountDetail: View {
         }
         let path = (url.path as NSString).abbreviatingWithTildeInPath
         store.setFolder(path == account.provider.defaultFolder ? nil : path, for: account)
+    }
+}
+
+extension ToolSettingsFile.Connection {
+    func title(_ tool: TaskTool) -> String {
+        switch self {
+        case .connected: "Connected"
+        case .folderMissing: "Folder not found"
+        case .unreadableSettings: "\(tool.settingsFile) is not valid"
+        case .notConnected: "Not connected"
+        }
+    }
+}
+
+struct TasksView: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        let range = Preferences.taskMinutesRange
+        Form {
+            Section {
+                ForEach(store.taskHooks, id: \.self) { hooks in connection(hooks) }
+            } header: {
+                Text("LimitBell can tell you when your Claude Code and Codex tasks on this Mac are done, with their agents.")
+            } footer: {
+                Text("**Connect** adds a few entries (“hooks”) to the file. With them, the tool tells LimitBell when a task starts, stops or waits. LimitBell first saves a copy next to the file. Your other settings and hooks stay. LimitBell saves the name of the project folder, but no prompts and no answers. **Disconnect** removes only these entries.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
+                choice("When each task finishes", $store.preferences.eachTaskNotice)
+                choice("When all tasks are finished", $store.preferences.allTasksNotice)
+                LabeledContent {
+                    NumberField(name: "Shortest work in minutes", unit: "min", top: range.upperBound, width: 40, value: store.preferences.taskMinutes) {
+                        store.preferences.taskMinutes = min(max(store.preferences.taskMinutes + $0, range.lowerBound), range.upperBound)
+                    } set: {
+                        store.preferences.taskMinutes = $0
+                    }
+                } label: {
+                    Text("Only if the work took at least")
+                    Text("With 0, every reply counts.")
+                }
+                choice("When a task waits for your answer", $store.preferences.waitingNotice)
+            } header: {
+                Text("Tell me")
+            } footer: {
+                Text("**Banner:** a silent message that goes away by itself. **Alarm:** a sound and a window with Stop and Snooze.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(store.connectedTools.isEmpty)
+        }
+        .formStyle(.grouped)
+        .onAppear { store.refreshBridgeStatus() }
+    }
+
+    private func choice(_ title: String, _ notice: Binding<TaskNotice>) -> some View {
+        Picker(title, selection: notice) { ForEach(TaskNotice.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.segmented)
+            .onChange(of: notice.wrappedValue) { _, new in if new != .off { store.notifications.requestPermission() } }
+    }
+
+    @ViewBuilder private func connection(_ hooks: TaskHooks) -> some View {
+        let status = store.taskStatus[hooks] ?? .notConnected
+        let isWaiting = status == .connected && hooks.tool == .codex && !store.hasSeenCodexTask
+        LabeledContent {
+            HStack {
+                Text(isWaiting ? "Waiting for the first task" : status.title(hooks.tool))
+                if status == .connected {
+                    Button("Disconnect") { store.setTasksConnected(false, hooks) }
+                } else {
+                    Button("Connect") { store.setTasksConnected(true, hooks) }.disabled(status != .notConnected)
+                }
+            }
+        } label: {
+            Text(hooks.tool.title)
+            Text((hooks.file.url.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+        }
+        if isWaiting {
+            Text("**One more step:** Codex runs new hooks only after you allow them. Close Codex and open it again. It says that hooks need review. Look at them, and trust the ones from LimitBell. In Terminal, you can also type **/\u{2060}hooks** in Codex.")
+                .font(.callout).foregroundStyle(.orange)
+        } else if status == .notConnected && hooks.tool == .codex {
+            Text("After **Connect**, you also have to allow the hooks in Codex.").font(.callout).foregroundStyle(.secondary)
+        }
+        if let problem = store.taskProblem, problem.hooks == hooks { Text(problem.text).font(.callout).foregroundStyle(.red) }
+        if status == .connected && hooks.file.hooksDisabled {
+            Text("“disableAllHooks” is on in this file. So Claude Code does not tell LimitBell anything.").font(.callout).foregroundStyle(.orange)
+        }
     }
 }
 
