@@ -54,9 +54,8 @@ import SwiftUI
     /// macOS shows no notification for an alarm that rings now, so the window shows it.
     @ObservationIgnored private var usesWindow = false
     @ObservationIgnored private var usageFileDates: [UUID: Date] = [:]
-    /// When the tool was last asked for each login folder, and the ones being asked now.
-    @ObservationIgnored private var asked: [URL: Date] = [:]
-    @ObservationIgnored private var asking: Set<URL> = []
+    /// For each login folder.
+    @ObservationIgnored private var schedules: [URL: ToolSchedule] = [:]
     /// Off while drawing snapshots, so that only sample data is used.
     @ObservationIgnored var areToolsEnabled = true
     @ObservationIgnored private var timer: Timer?
@@ -117,6 +116,9 @@ import SwiftUI
         timer.tolerance = 1
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { [weak self] in self?.refreshNow() }
+        }
     }
 
     /// Hides the message. The copy itself stays.
@@ -235,7 +237,7 @@ import SwiftUI
         change { $0.drop { UsageAlarm.belongs($0, to: account.id) } }
         if let bridge = bridge(for: account) { try? FileManager.default.removeItem(at: bridge.usageURL) }
         usageFileDates[account.id] = nil
-        if let folder = account.folderURL { asked[folder] = nil }
+        if let folder = account.folderURL { schedules[folder]?.startAgain() }
     }
 
     // MARK: Refresh and alarms
@@ -282,27 +284,24 @@ import SwiftUI
         setUsage(usage[account.id]?.merging(new) ?? new, account.id, report: new)
     }
 
-    /// Asks the provider's tool every 10 minutes, or every 5 while a usage alarm can ring, and soon after a reset.
-    /// Accounts in the same folder share the answer.
-    private func askTool(_ account: Account, now: Date, minimumAge: TimeInterval? = nil) {
-        guard areToolsEnabled, let source = account.activeSource, let folder = account.folderURL, !asking.contains(folder) else { return }
-        let hasPassed = LimitKind.allCases.contains { kind in usage[account.id]?[kind]?.resetsAt.map { $0 <= now } ?? false }
+    /// Asks the provider's tool once a minute, and less often while it fails. Accounts in the same folder share the answer.
+    private func askTool(_ account: Account, now: Date, soon: Bool = false) {
+        guard areToolsEnabled, let source = account.activeSource, let folder = account.folderURL else { return }
         let isNew = usage[account.id] == nil && problems[account.id] == nil
-        let minimumAge = minimumAge ?? watch.interval(for: account, reported: usage[account.id], in: preferences, now: now)
-        let wait = isNew ? 10 : hasPassed ? min(60, minimumAge) : minimumAge
-        if let last = asked[folder], now.timeIntervalSince(last) < wait { return }
-        asked[folder] = now
-        asking.insert(folder)
+        guard schedules[folder, default: ToolSchedule()].isDue(now, soon: soon || isNew) else { return }
+        schedules[folder, default: ToolSchedule()].begin(now)
         Task {
             var answer: UsageSnapshot?
             var problem: String?
             do { answer = try await read(source, account, folder) } catch { problem = error.localizedDescription }
-            asking.remove(folder)
-            // Cleared in the meantime: the answer can be from the old login.
-            guard asked[folder] == now else { return refresh() }
+            guard schedules[folder, default: ToolSchedule()].end(now, now: .now, failed: answer == nil) else { return refresh() }
             for account in preferences.accounts where account.activeSource == source && account.folderURL == folder {
-                problems[account.id] = problem
-                if let answer { setUsage(answer, account.id, report: answer) }
+                if let answer {
+                    problems[account.id] = nil
+                    setUsage(answer, account.id, report: answer)
+                } else if schedules[folder]?.showsProblem(hasNumbers: usage[account.id] != nil) == true {
+                    problems[account.id] = problem
+                }
             }
             refresh()
         }
@@ -326,10 +325,10 @@ import SwiftUI
         }
     }
 
-    /// For the moment the user opens the panel.
+    /// For the moment the user opens the panel, or the Mac wakes.
     func refreshNow() {
         refreshBridgeStatus()
-        for account in preferences.accounts { askTool(account, now: Date(), minimumAge: 60) }
+        for account in preferences.accounts { askTool(account, now: Date(), soon: true) }
         refresh()
     }
 

@@ -141,7 +141,7 @@ extension Snapshots {
         store.selectedAccount = nil
         let settings = fresh()
         capture(AccountsView().environment(settings).frame(width: 660, height: 500), folder.appending(path: "usage-settings.png"))
-        expect("Settings tells about 5 minutes", shows("every 5 while", in: "usage-settings"))
+        expect("Settings tells how often", shows("once a minute", in: "usage-settings"))
 
         // With notifications, there is one for each new level, and the window stays closed.
         _ = fresh()

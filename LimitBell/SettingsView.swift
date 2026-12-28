@@ -111,8 +111,8 @@ struct AccountDetail: View {
 
     private var sourceText: String {
         switch account.provider {
-        case .claude: "From the Claude Code tool on this Mac, every 10 minutes, or every 5 while a usage alarm can ring. It uses no tokens."
-        case .codex: "From the Codex tool on this Mac, every 10 minutes, or every 5 while a usage alarm can ring."
+        case .claude: "From the Claude Code tool on this Mac, once a minute. It uses no tokens."
+        case .codex: "From the Codex tool on this Mac, once a minute."
         default: "From the Codex tool on this Mac. OpenAI is moving ChatGPT and Codex to one shared allowance on Plus, Pro and Business plans. Quick text chats do not count."
         }
     }

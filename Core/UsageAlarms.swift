@@ -204,14 +204,5 @@ struct UsageWatch: Codable, Equatable {
         }
     }
 
-    /// How long to wait until the provider's tool is asked again. While a usage alarm can still ring, LimitBell looks more often.
-    func interval(for account: Account, reported usage: UsageSnapshot?, in preferences: Preferences, now: Date) -> TimeInterval {
-        let canRing = LimitKind.allCases.contains {
-            usage?[$0] != nil && preferences.allowsUsageAlarms(account, $0)
-                && spent(account, $0, now: now) != account[levels: $0].percentages
-        }
-        return canRing ? 300 : 600
-    }
-
     mutating func forget(_ account: UUID) { for kind in LimitKind.allCases { progress[UsageAlarm.id(account, kind)] = nil } }
 }

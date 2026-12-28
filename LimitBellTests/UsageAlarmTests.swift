@@ -583,22 +583,6 @@ private func at(_ percent: Int) -> [String] { ["Work: 5-hour limit at \(percent)
         #expect(Preferences().wants(PlannedAlarm(id: "custom.x", title: "", body: "", fireDate: reader.now)))
     }
 
-    @Test func limitBellAsksMoreOftenWhileALevelCanRing() {
-        func interval(_ reader: Reader) -> TimeInterval { reader.watch.interval(for: reader.account, reported: reader.usage[reader.account.id], in: reader.preferences, now: reader.now) }
-        #expect(interval(Reader([])) == 600 && interval(Reader([40])) == 300)
-        var reader = Reader([40, 60])
-        _ = reader.read(45)
-        #expect(interval(reader) == 300)
-        _ = reader.read(60)
-        #expect(interval(reader) == 600)
-        reader.nextPeriod()
-        #expect(interval(reader) == 300)
-        reader.preferences.accounts[0].limits = .noLimits
-        #expect(interval(reader) == 600)
-        // The plan does not report this limit.
-        #expect(interval(Reader([], weekly: [50])) == 600)
-    }
-
     @Test func aNotificationKeepsWhatSnoozeNeeds() throws {
         var reader = Reader([40])
         _ = reader.read(41)

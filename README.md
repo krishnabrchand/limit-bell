@@ -97,7 +97,7 @@ LimitBell does not sign in to your accounts. It asks a tool that is already on y
 | ChatGPT | The same Codex tool. OpenAI is moving ChatGPT and Codex to [one shared allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) on Plus, Pro and Business plans. Quick text chats do not count |
 | Gemini | You. Google offers no official way for other apps to read the usage, so you set the reset times yourself |
 
-**How often it checks.** LimitBell asks every 10 minutes. While an account has a [usage alarm](#add-a-usage-alarm) that can still ring, it asks every 5 minutes. It also asks when you open the panel, if the last check was a minute or more ago. After a reset time has passed, it asks about once a minute until it gets the new numbers.
+**How often it checks.** LimitBell asks once a minute. It also asks when you open the panel, if the last answer is 10 seconds old or more, and when the Mac wakes. If a check fails, LimitBell keeps the last numbers and waits longer each time: 1, 2, 5, and then 10 minutes. You see a message after the second failure in a row. The first good answer brings back the check once a minute.
 
 **Your privacy.**
 
@@ -357,7 +357,7 @@ Good to know:
 
 - Each percentage rings once, and again after the next reset.
 - If you have already used that much, it does not ring now. The panel tells you that it rings in the next period. A *period* is the time from one reset to the next.
-- **The alarm can come a few minutes late.** LimitBell asks for the numbers only every 5 minutes. If your usage grows fast, the number in the alarm can be higher than the one you chose. If it passes several of your percentages at once, you get one alarm.
+- **The alarm can come about a minute late.** LimitBell asks for the numbers once a minute. If your usage grows fast, the number in the alarm can be higher than the one you chose. If it passes several of your percentages at once, you get one alarm.
 - If you reach the next percentage while the alarm for the last one still rings or is snoozed, the new alarm replaces it. After the reset, LimitBell stops an old usage alarm by itself.
 - If LimitBell was closed or the Mac slept, the alarm rings when LimitBell gets the next numbers, but only before the reset.
 - You see **Usage alarms** only where LimitBell gets real numbers. Gemini does not have them, and accounts where you set the times yourself do not have them either.
@@ -557,7 +557,7 @@ You can also choose it yourself in **Settings > Accounts > Limits on this plan**
 | **Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.** | Install Claude Code. See [Claude](#claude). If it is installed, see [The tool is installed, but LimitBell does not find it](#the-tool-is-installed-but-limitbell-does-not-find-it). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
 | **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the main Applications folder. See [Codex](#codex). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
 | **Claude Code is not signed in with a Claude plan for this folder. Run “claude” in a terminal and sign in.** | Run `claude` in Terminal, type `/login`, and sign in with the account that has your plan. A login with an API key (a key for programmers, paid by use) has no plan limits. For a second account, use the command with its folder. See [section 8](#8-several-accounts-at-one-provider) |
-| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again after 5 or 10 minutes, or when you open the panel |
+| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again by itself, or when you open the panel |
 | **Codex reported no limits for this account.** | Codex answered without limits. Check that you signed in with your ChatGPT account. If your plan has no limits, choose **No limits** in **Settings > Accounts** |
 | **Claude Code did not answer. Update Claude Code and make sure that you are signed in.** (or the same with **Codex**) | The tool stopped, or needed more than 30 seconds. Update the tool, sign in, and try again |
 | **Claude Code stopped before it answered.** (or **Codex**) | The tool closed too early. Start it once in Terminal to see if it shows an error, then update it |
@@ -659,10 +659,10 @@ Open the panel and read the card. Other reasons: the limit has just reset, **Sho
 No. It sends no message to Claude or ChatGPT. It only asks for the numbers.
 
 **The number is different from the one at my provider.**
-The number can be up to 10 minutes old. Open the panel to ask again. Also check that the tool uses the same login. In Claude Code, type `/usage` to compare. For ChatGPT, look in **Settings > Usage**. That page can show how much is *left*, but LimitBell shows how much is *used*.
+The number can be about a minute old. Open the panel to ask again. Also check that the tool uses the same login. In Claude Code, type `/usage` to compare. For ChatGPT, look in **Settings > Usage**. That page can show how much is *left*, but LimitBell shows how much is *used*.
 
 **My alarm did not ring.**
-Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late. If it is later, the panel shows it as **Missed**. A [usage alarm](#add-a-usage-alarm) can come a few minutes late, and it rings only once until the next reset.
+Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late. If it is later, the panel shows it as **Missed**. A [usage alarm](#add-a-usage-alarm) can come about a minute late, and it rings only once until the next reset.
 
 **My accounts and alarms are gone.**
 This can happen if LimitBell cannot read its saved settings, for example after you go back to an older version. It then starts with new settings, but it first keeps a copy of the old ones. The panel shows the message "LimitBell could not read your settings" until you click **OK**. Click **Show the copy** to see the copy in Finder. If you already clicked **OK**, open Finder, press Shift-Command-G, paste `~/Library/Application Support/LimitBell`, and press Return. Look for a file with the name `unreadable-settings` and a date. If there is no **Show the copy** button and no such file, the old settings are kept inside the app's preferences. LimitBell does not load the copy by itself. Your alarm names and times are in it, so do not delete it, and ask the person who gave you LimitBell for help.
@@ -709,7 +709,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 101 tests in 13 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 105 tests in 14 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -747,6 +747,7 @@ Xcode finds new files in these folders by itself.
 | `Alarms.swift` | Reset alarms, own alarms, times set by hand, and the alarm plan |
 | `UsageAlarms.swift` | Usage alarms: the percentages, how far the usage has come in this period, and when an alarm rings |
 | `ActiveAlarms.swift` | The alarms that ring now, the snoozed and missed ones, and what Stop and Snooze do |
+| `ToolSchedule.swift` | When to ask a tool again, also after failures, and when to show the message |
 | `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
 | `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
 | `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
