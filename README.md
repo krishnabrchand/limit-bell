@@ -1,6 +1,6 @@
 # LimitBell
 
-LimitBell is a small Mac app that shows how much of your AI plan you have used. It works with Claude, Codex, ChatGPT and Gemini. It also shows when your limits start again, and it can ring an alarm at that time. You no longer have to guess, or open each service to check.
+LimitBell is a small Mac app that shows how much of your AI plan you have used. It works with Claude, Codex, ChatGPT and Gemini. It also shows when your limits start again. It can ring an alarm at that time, and also when you have used as much as you choose, for example 40% or 60%. You no longer have to guess, or open each service to check.
 
 <img src="docs/images/panel-one-account.png" alt="The LimitBell panel with one Claude account: two usage bars, reset times, and alarms" width="340">
 
@@ -60,11 +60,11 @@ Click the bell to open the panel. Each account has its own card.
 
 - **The bar and the percentage** show how much you have used. The bar changes to orange at 70% and to red at 90%. (The pictures in this guide show all bars in gray.)
 - **The time** on the right shows how long it is until the reset. `2h 14m` means 2 hours and 14 minutes.
-- **A small bell** means that a reset alarm is on.
+- **A small bell** means that a reset alarm or a usage alarm is on.
 - **The small word** next to the name, such as Team or Pro, is your plan.
 - **An orange triangle** means old data: the numbers are more than 30 minutes old.
 
-If you have more than one account, click the top line of a card (the name or the arrow) to open it. Click the top line again to close it. The rest of the card does not open it. An open card shows the alarms, the **Adjust** button, and when the numbers were last updated. If you have only one account, its card is always open.
+If you have more than one account, click the top line of a card (the name or the arrow) to open it. Click the top line again to close it. The rest of the card does not open it. An open card shows the alarms, and when the numbers were last updated. A card without real numbers, such as Gemini, also has an **Adjust** button for [the reset time](#set-a-reset-time-yourself). If you have only one account, its card is always open.
 
 At the bottom of the panel you find **Add account**, a gear for **Settings**, and a power button to **quit LimitBell**.
 
@@ -97,7 +97,7 @@ LimitBell does not sign in to your accounts. It asks a tool that is already on y
 | ChatGPT | The same Codex tool. OpenAI is moving ChatGPT and Codex to [one shared allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) on Plus, Pro and Business plans. Quick text chats do not count |
 | Gemini | You. Google offers no official way for other apps to read the usage, so you set the reset times yourself |
 
-**How often it checks.** LimitBell asks every 10 minutes. It also asks when you open the panel, if the last check was a minute or more ago. After a reset time has passed, it asks about once a minute until it gets the new numbers.
+**How often it checks.** LimitBell asks every 10 minutes. While an account has a [usage alarm](#add-a-usage-alarm) that can still ring, it asks every 5 minutes. It also asks when you open the panel, if the last check was a minute or more ago. After a reset time has passed, it asks about once a minute until it gets the new numbers.
 
 **Your privacy.**
 
@@ -299,7 +299,18 @@ To open Settings, click the bell and then the gear. Settings has two pages: **Ac
 
 ### Set a reset time yourself
 
-This works for every provider.
+You need this only where LimitBell does not get real numbers. Everywhere else LimitBell knows the reset time from the provider, so there is no **Adjust** button.
+
+| Account | **Adjust** |
+| --- | --- |
+| Gemini | Yes |
+| Claude, Codex or ChatGPT, and LimitBell shows a percentage | No |
+| Claude, Codex or ChatGPT, but no numbers have come yet, for example because the tool is not installed or not signed in | Yes, until the first numbers come |
+| Claude, Codex or ChatGPT with **Read usage automatically** turned off in **Settings > Accounts** | Yes |
+
+<img src="docs/images/gemini-adjust.png" alt="The panel with one Gemini account. Each limit has an Adjust button. The 5-hour time is marked as set by you, and the weekly time is not set" width="340">
+
+The button opens this box:
 
 <img src="docs/images/adjust-reset-time.png" alt="Two Adjust boxes: the upper one for the 5-hour limit, the lower one for the weekly limit" width="322">
 
@@ -315,21 +326,46 @@ This works for every provider.
 
 Good to know:
 
-- A time that you set shows **(set by you)**. It replaces the time from the provider until you turn off **Set the reset time myself**.
+- A time that you set shows **(set by you)**.
+- When real numbers come, the time from the provider always counts, for the reset alarm too. LimitBell keeps your own time, but does not use it. It counts again if you turn off **Read usage automatically**.
+- **Adjust** does not come back when one check fails, or right after a reset. If the numbers stay away for a long time, turn off **Read usage automatically**. Then you can set the times.
 - A weekly time repeats every week. A 5-hour time is for one reset only, so set it again for the next one.
 
 ### Turn on a reset alarm
 
 1. Click the bell. If you have several accounts, click the top line of the card (the name or the arrow) to open it.
-2. Turn on **Alarm** under the 5-hour limit or the weekly limit.
+2. Turn on **Reset alarm** under the 5-hour limit or the weekly limit.
 3. Choose when it rings: **At the reset**, or **5**, **10**, **15**, **30** or **60 min before**.
 4. For another time, choose **Custom** and enter the time before the reset. The 5-hour limit has hours and minutes. The weekly limit also has days.
 
 If macOS asks to show notifications, click **Allow**. The alarm stays on for later resets too, when LimitBell knows the new time.
 
+### Add a usage alarm
+
+A usage alarm rings when you have used as much of a limit as you choose, for example 40% and 60%.
+
+<img src="docs/images/usage-alarms.png" alt="The panel with one Claude account. Under the 5-hour limit there are five usage alarms: 35%, 40%, 60%, 75% and 100%" width="340">
+
+1. Click the bell. If you have several accounts, click the top line of the card (the name or the arrow) to open it.
+2. Next to **Usage alarms**, under the 5-hour limit or the weekly limit, click **Add**.
+3. Type the percentage, from 1 to 100, and press Return. You can also use the small arrows.
+4. Click **Add** again for one more. Each limit can have up to 10.
+
+To remove one, click the **x** next to it.
+
+Good to know:
+
+- Each percentage rings once, and again after the next reset.
+- If you have already used that much, it does not ring now. The panel tells you that it rings in the next period. A *period* is the time from one reset to the next.
+- **The alarm can come a few minutes late.** LimitBell asks for the numbers only every 5 minutes. If your usage grows fast, the number in the alarm can be higher than the one you chose. If it passes several of your percentages at once, you get one alarm.
+- If you reach the next percentage while the alarm for the last one still rings or is snoozed, the new alarm replaces it. After the reset, LimitBell stops an old usage alarm by itself.
+- If LimitBell was closed or the Mac slept, the alarm rings when LimitBell gets the next numbers, but only before the reset.
+- You see **Usage alarms** only where LimitBell gets real numbers. Gemini does not have them, and accounts where you set the times yourself do not have them either.
+- If you sign in with another account in the same folder, click **Clear saved usage** in **Settings > Accounts**. Your percentages stay, and the usage alarms start again for the new account. LimitBell cannot notice the change by itself, so without this click a usage alarm can stay silent until the next reset.
+
 ### Add your own alarm
 
-You can set an alarm for anything, not only for resets.
+You can set an alarm for anything, not only for your limits.
 
 <img src="docs/images/own-alarm.png" alt="The panel with the form of an own alarm open: name, description, date and time, and Repeat" width="340">
 
@@ -354,7 +390,10 @@ The text tells you which alarm it is:
 
 - **5-hour limit reset** and **Your usage is available again.** mean that you can continue to work.
 - **resets in 10m** and **Reset:** with a time mean that the reset comes soon.
+- **5-hour limit at 40%** and **Resets at** with a time tell you how much you have used. This is a [usage alarm](#add-a-usage-alarm).
 - **The name of your own alarm**, with your description below it. If you did not write a description, you see **LimitBell alarm** there.
+
+<img src="docs/images/usage-alarm-window.png" alt="The alarm window of a usage alarm: Side project, 5-hour limit at 65%, with the time of the reset" width="380">
 
 If a description is long, scroll in the window to read all of it.
 
@@ -369,13 +408,15 @@ A snoozed alarm is at the top of the panel, with the time when it rings again. I
 
 If you switch an alarm off, or change its name or description, a snooze that is already waiting stays as it was. It still rings, with the old text. To stop it, click **Cancel**. If you delete the alarm, its snooze goes too.
 
-**If several alarms ring**, no alarm is lost. The window shows the one that has waited longest, and tells you how many more are waiting. When you click **Stop** or **Snooze**, the next one appears. In the panel, each alarm has its own buttons. If there are more than three, the panel shows the first three. After each click, the buttons wait half a second before they react again, so that a double-click does not stop the next alarm too.
+**If several alarms ring**, no alarm is lost. The window shows the one that has waited longest, and tells you how many more are waiting. When you click **Stop** or **Snooze**, the next one appears. In the panel, each alarm has its own buttons. If there are more than three, the panel shows the first three. After each click, the buttons wait half a second before they react again, so that a double-click does not stop the next alarm too. If another alarm starts to ring while you click, your click on the first one still counts. Only the buttons that are new, or that have just moved, wait half a second.
 
 The sound plays once. If you want it to repeat until you react, turn on **Settings > General > Ring until I stop it**. This works only while LimitBell is running. You can then stop or snooze it in the alarm window, in the panel, or on the notification. On the notification, the button says only **Snooze**, without the time.
 
-**Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake. If the time of an alarm comes while LimitBell is closed, LimitBell does not ring for it later.
+**Keep LimitBell open.** If notifications are off, alarms ring only while LimitBell is running and the Mac is awake. If the time of an alarm comes while LimitBell is closed, LimitBell does not ring for it later. This is different for a snoozed alarm, see below, and for a [usage alarm](#add-a-usage-alarm).
 
-**If LimitBell closes before you click Stop**, the alarm rings again when you open LimitBell. A snoozed alarm is also kept.
+**If LimitBell closes before you click Stop**, the alarm rings again when you open LimitBell.
+
+**If you snooze an alarm and then close LimitBell**, the snooze is kept. If it ends while LimitBell is closed, the alarm rings when you open LimitBell again. If it ended more than one hour before that, the alarm does not ring, and the panel shows it as **Missed**.
 
 **If an alarm is more than one hour late**, for example after the Mac slept, it does not ring any more. The panel then shows it with the word **Missed** and its time, until you click **OK**.
 
@@ -420,7 +461,7 @@ With two or more accounts in the menu bar, each number has a name, for example `
 2. Click **Remove account**.
 3. The card asks **Remove this account and its alarms?** Click **Remove**.
 
-LimitBell forgets the times and reset alarms of this account. If the status line was connected, LimitBell disconnects it. Your real account at the provider does not change.
+LimitBell forgets the times, reset alarms and usage alarms of this account. If the status line was connected, LimitBell disconnects it. Your real account at the provider does not change.
 
 ## 8. Several accounts at one provider
 
@@ -482,9 +523,9 @@ CODEX_HOME=~/.codex-work codex
 | --- | --- | --- |
 | Two accounts of one provider use the same folder | Only the first account in the list shows numbers. The other card says that it has no login of its own | Do steps 1 and 2 above |
 | You choose the data folder of a desktop app, such as the Claude app | LimitBell says **This folder does not work** | Choose a folder that you made in Terminal |
-| You sign in with another account in the same folder | The card can show numbers of the old account for a while | Click **Clear saved usage** in **Settings > Accounts** |
+| You sign in with another account in the same folder | The card can show numbers of the old account for a while | Click **Clear saved usage** in **Settings > Accounts**. This also stops the [usage alarms](#add-a-usage-alarm) of the old account |
 
-A Codex account and a ChatGPT account can use the same folder. They then show the same numbers.
+A Codex account and a ChatGPT account can use the same folder. They then show the same numbers. If you click **Clear saved usage**, do it for both.
 
 ## 9. Plans with only a weekly limit, or with no limits
 
@@ -499,7 +540,7 @@ You can also choose it yourself in **Settings > Accounts > Limits on this plan**
 | --- | --- |
 | **As reported** | What the provider reports. Accounts where you set the times yourself have **5-hour and weekly** here instead |
 | **Weekly only** | Only the weekly limit. Useful for Gemini, if your plan has no 5-hour limit |
-| **No limits** | No bars and no reset alarms. LimitBell stops asking for this account |
+| **No limits** | No bars, no reset alarms and no usage alarms. LimitBell stops asking for this account |
 
 ## 10. Problems and questions
 
@@ -513,14 +554,15 @@ You can also choose it yourself in **Settings > Accounts > Limits on this plan**
 | Message | What it means and what to do |
 | --- | --- |
 | **Asking Claude Code…** or **Asking Codex…** | LimitBell waits for the first answer. This can take up to 30 seconds |
-| **Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.** | Install Claude Code. See [Claude](#claude). If it is installed, see [The tool is installed, but LimitBell does not find it](#the-tool-is-installed-but-limitbell-does-not-find-it) |
-| **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the main Applications folder. See [Codex](#codex) |
+| **Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.** | Install Claude Code. See [Claude](#claude). If it is installed, see [The tool is installed, but LimitBell does not find it](#the-tool-is-installed-but-limitbell-does-not-find-it). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
+| **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the main Applications folder. See [Codex](#codex). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
 | **Claude Code is not signed in with a Claude plan for this folder. Run “claude” in a terminal and sign in.** | Run `claude` in Terminal, type `/login`, and sign in with the account that has your plan. A login with an API key (a key for programmers, paid by use) has no plan limits. For a second account, use the command with its folder. See [section 8](#8-several-accounts-at-one-provider) |
-| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again after 10 minutes, or when you open the panel |
+| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again after 5 or 10 minutes, or when you open the panel |
 | **Codex reported no limits for this account.** | Codex answered without limits. Check that you signed in with your ChatGPT account. If your plan has no limits, choose **No limits** in **Settings > Accounts** |
 | **Claude Code did not answer. Update Claude Code and make sure that you are signed in.** (or the same with **Codex**) | The tool stopped, or needed more than 30 seconds. Update the tool, sign in, and try again |
 | **Claude Code stopped before it answered.** (or **Codex**) | The tool closed too early. Start it once in Terminal to see if it shows an error, then update it |
-| **Claude Code sent an answer that LimitBell does not understand.** (or **Codex**) | The tool has probably changed. Look for a new version of LimitBell. Until then, set the times yourself. For Claude, you can also connect the [status line](#optional-the-claude-status-line) |
+| **Claude Code sent an answer that LimitBell does not understand.** (or **Codex**) | The tool has probably changed. Look for a new version of LimitBell. Until then, you can [set the times yourself](#i-cannot-find-adjust). For Claude, you can also connect the [status line](#optional-the-claude-status-line) |
+| **If this stays, you can set the times yourself. First turn off “Read usage automatically” in Settings > Accounts.** | The last numbers are more than a day old, and the message above it tells why. Fix that problem, or see [I cannot find Adjust](#i-cannot-find-adjust) |
 | **Claude Code: …** or **Codex: …** and a text | The text after the colon comes from the tool itself. It often says that you must sign in |
 | **The folder … does not exist.** | The login folder is missing. Sign in again to make it, or choose another folder in **Settings > Accounts** |
 | **“…” is the data folder of a desktop app, not of a command-line login. Use the default folder, or one that you made in a terminal.** | Click **Default** in **Settings > Accounts**, or choose the right folder. See [section 8](#8-several-accounts-at-one-provider) |
@@ -537,7 +579,7 @@ If you see another message, it comes from macOS. Start the tool once in Terminal
 
 | Message | What it means and what to do |
 | --- | --- |
-| **Reset time not set**, or **not set** | LimitBell does not know the time. Wait for the first answer, or set it with **Adjust** |
+| **Reset time not set**, or **not set** | LimitBell does not know the time. Set it with **Adjust**. If LimitBell reads this account by itself, you can also wait for the first answer |
 | **Starts with your next message**, or **ready** | No 5-hour or weekly period is running now. The next one starts when you use the service |
 | **Reset** and a time in the past, or **reset** | This limit has reset. LimitBell waits for new numbers. If you set a 5-hour time yourself, set the next one |
 
@@ -548,6 +590,7 @@ If you see another message, it comes from macOS. Start the tool once in Terminal
 | **This alarm cannot ring yet, because the reset time is not known. Click Adjust to set it.** | Set the time with **Adjust**, or wait until the provider reports it |
 | **The alarm is ready. It gets its time when the next window starts.** | Nothing to do. *Window* here means the next 5-hour or weekly period |
 | **That time has passed for this reset. The alarm waits for the next one.** | For example, you chose 60 minutes before, but only 20 minutes are left. Choose a shorter time, or wait for the next reset |
+| **40% is already reached. It rings in the next period.** | You have already used that much, or this usage alarm has already rung. It rings again after the next reset |
 | **Notifications are off. Alarms open a LimitBell window instead, and only while LimitBell is running.** | Alarms still work, but keep LimitBell open. You can click **Notification settings** and allow LimitBell there. macOS can refuse this for the current version. See [section 11](#11-known-limits-of-the-app) |
 
 ### Messages in Settings
@@ -564,8 +607,9 @@ If you see another message, it comes from macOS. Start the tool once in Terminal
 | **You already have a status line. LimitBell keeps it: …** | Information only. Your own status line keeps working if you connect |
 | **“disableAllHooks” is on in these Claude Code settings. It also turns off the status line, so no usage arrives.** | The status line cannot work with this Claude Code setting. The normal way to get numbers still works. Turn the setting off, or click **Disconnect** next to **Status line (optional)** |
 | **Allow LimitBell in System Settings > General > Login Items.** | macOS needs your permission for **Open at login**. Turn LimitBell on there |
-| **LimitBell shows no bars and rings no reset alarms for this account.** | You chose **No limits** for this account |
+| **LimitBell shows no bars and rings no reset or usage alarms for this account.** | You chose **No limits** for this account |
 | **Google offers no official way for other apps to read Gemini usage…** | Set the Gemini times with **Adjust** in the panel |
+| **Set the reset times with Adjust in the panel. Alarms work as usual.** | You turned off **Read usage automatically**. See [Set a reset time yourself](#set-a-reset-time-yourself) |
 | **No account selected** | Click an account in the list, or **Add account** |
 | **LimitBell forgets its times and alarms. Your account at … does not change.** | LimitBell asks this before it removes an account. Click **Remove** if you are sure |
 
@@ -578,6 +622,16 @@ The row **Status line (optional)** is only for Claude accounts. LimitBell hides 
 3. Turn on **Read usage automatically**.
 
 The row appears, and you can click **Disconnect**. After that, you can change the settings back.
+
+### I cannot find Adjust
+
+The **Adjust** button is only on limits without real numbers. If LimitBell has numbers from the provider, it already knows the reset time, and you do not have to set it. If the numbers have stopped and you want to set the times yourself:
+
+1. Open **Settings > Accounts** and select the account.
+2. Turn off **Read usage automatically**.
+3. Click the bell and open the card. Each limit now has **Adjust**.
+
+The card then shows no percentages, and its usage alarms do not ring. When you turn **Read usage automatically** on again, the times from the provider count again.
 
 ### The tool is installed, but LimitBell does not find it
 
@@ -608,13 +662,13 @@ No. It sends no message to Claude or ChatGPT. It only asks for the numbers.
 The number can be up to 10 minutes old. Open the panel to ask again. Also check that the tool uses the same login. In Claude Code, type `/usage` to compare. For ChatGPT, look in **Settings > Usage**. That page can show how much is *left*, but LimitBell shows how much is *used*.
 
 **My alarm did not ring.**
-Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late. If it is later, the panel shows it as **Missed**.
+Check that LimitBell was running, and that the Mac was awake and not muted. If the Mac slept, LimitBell rings after it wakes up, but only if the alarm is less than one hour late. If it is later, the panel shows it as **Missed**. A [usage alarm](#add-a-usage-alarm) can come a few minutes late, and it rings only once until the next reset.
 
 **My accounts and alarms are gone.**
 This can happen if LimitBell cannot read its saved settings, for example after you go back to an older version. It then starts with new settings, but it first keeps a copy of the old ones. The panel shows the message "LimitBell could not read your settings" until you click **OK**. Click **Show the copy** to see the copy in Finder. If you already clicked **OK**, open Finder, press Shift-Command-G, paste `~/Library/Application Support/LimitBell`, and press Return. Look for a file with the name `unreadable-settings` and a date. If there is no **Show the copy** button and no such file, the old settings are kept inside the app's preferences. LimitBell does not load the copy by itself. Your alarm names and times are in it, so do not delete it, and ask the person who gave you LimitBell for help.
 
 **Can I turn off the automatic reading?**
-Yes. Turn off **Read usage automatically** in **Settings > Accounts**, and set the times yourself.
+Yes. Turn off **Read usage automatically** in **Settings > Accounts**, and [set the times yourself](#set-a-reset-time-yourself) with **Adjust**.
 
 **Can other people see my numbers?**
 LimitBell does not send them to anyone.
@@ -655,7 +709,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 51 tests in 10 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 101 tests in 13 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -688,9 +742,10 @@ Xcode finds new files in these folders by itself.
 | File | What it does |
 | --- | --- |
 | **`Core/`** | **The logic, without any screens. The tests cover this folder** |
-| `Accounts.swift` | Providers, accounts and preferences, and accounts that share a folder |
+| `Accounts.swift` | Providers, accounts and preferences, accounts that share a folder, and which reset time counts: the reported one, or the one set by hand |
 | `Usage.swift` | The two limits, usage numbers, merging of reports, and time formats |
 | `Alarms.swift` | Reset alarms, own alarms, times set by hand, and the alarm plan |
+| `UsageAlarms.swift` | Usage alarms: the percentages, how far the usage has come in this period, and when an alarm rings |
 | `ActiveAlarms.swift` | The alarms that ring now, the snoozed and missed ones, and what Stop and Snooze do |
 | `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
 | `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
@@ -701,10 +756,10 @@ Xcode finds new files in these folders by itself.
 | `AppStore.swift` | Holds the state, asks the tools, plans and rings the alarms |
 | `PanelView.swift` | The panel |
 | `SettingsView.swift` | The Settings window |
-| `DurationField.swift` | The fields for days, hours and minutes |
+| `DurationField.swift` | The fields for days, hours and minutes, and the number field that the usage alarms use too |
 | `NotificationScheduler.swift` | Gives planned alarms to macOS |
 | `AlarmWindow.swift` | The window that replaces a notification |
-| `Snapshots.swift`, `InputCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, and the buttons of ringing alarms |
+| `Snapshots.swift`, `InputCheck.swift`, `UsageAlarmCheck.swift`, `AdjustCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, usage alarms, the **Adjust** button, and the buttons of ringing alarms |
 | **`LimitBellTests/`** | **The tests** |
 
 The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline).
@@ -731,13 +786,16 @@ For example, to make new pictures:
 mkdir -p ~/Desktop/limitbell-pictures && open -n -g build/Debug/Build/Products/Debug/LimitBell.app --args -snapshots ~/Desktop/limitbell-pictures
 ```
 
-Look at each picture before you share it. `settings-claude.png` shows the path of a temporary folder, and `panel.png` and `alarm-form-long.png` are longer than the panel, so their end is cut off. The pictures in `docs/images/` are:
+Look at each picture before you share it. `settings-claude.png` and `usage-settings.png` show the path of a temporary folder, and `panel.png`, `alarm-form-long.png` and `usage-alarms-snoozed.png` are longer than the panel, so their end is cut off. The pictures in `docs/images/` are:
 
 | In `docs/images/` | Made as |
 | --- | --- |
 | `panel-one-account.png` | `panel-one.png` |
 | `panel-several-accounts.png` | `panel-several.png` |
+| `gemini-adjust.png` | `panel-gemini.png` |
 | `adjust-reset-time.png` | `editors.png` |
+| `usage-alarms.png` | `usage-alarms-five.png` |
+| `usage-alarm-window.png` | `usage-alarm-window.png` |
 | `own-alarm.png` | `alarm-form-short.png` |
 | `alarm-window.png` | `alarm-window-short.png` |
 | `settings-accounts.png` | `settings-codex.png` |

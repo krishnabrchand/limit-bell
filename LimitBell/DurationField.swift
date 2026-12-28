@@ -36,6 +36,10 @@ struct NumberField: View {
     /// Called with 1 or -1.
     let step: (Int) -> Void
     let set: (Int) -> Void
+    /// For a number that counts only when it is complete: called when the user presses Return or leaves the field.
+    var finish: (() -> Void)?
+    /// Turns true to put the cursor into this field.
+    var takesFocus = false
     /// What is in the field. It can be empty for a moment while the user types.
     @State private var text = ""
     @FocusState private var isFocused: Bool
@@ -49,6 +53,12 @@ struct NumberField: View {
                 .accessibilityLabel(name)
                 .onKeyPress(.upArrow) { step(1); return .handled }
                 .onKeyPress(.downArrow) { step(-1); return .handled }
+                // Return and Enter. Handled here, so that the key does not also stop an alarm that rings.
+                .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")]) { _ in
+                    guard finish != nil else { return .ignored }
+                    isFocused = false
+                    return .handled
+                }
             Stepper(name) { step(1) } onDecrement: { step(-1) }
                 .labelsHidden()
             Text(unit).foregroundStyle(.secondary).fixedSize()
@@ -61,8 +71,10 @@ struct NumberField: View {
                 DispatchQueue.main.async { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) }
             } else {
                 text = String(value)
+                finish?()
             }
         }
+        .onChange(of: takesFocus, initial: true) { if takesFocus { isFocused = true } }
     }
 
     /// Only typing comes here. A value that changes from outside must never be written back.

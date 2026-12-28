@@ -17,18 +17,19 @@ struct PanelView: View {
             let now = max(context.date, store.minute)
             VStack(alignment: .leading, spacing: 0) {
                 if !store.ringing.isEmpty {
-                    RingingBanners(alarms: store.ringing).padding([.horizontal, .top], 14)
+                    // Never squeezed while the panel still grows. Otherwise the names lose a line, and the buttons move.
+                    RingingBanners(alarms: store.ringing).fixedSize(horizontal: false, vertical: true).padding([.horizontal, .top], 14)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { bannersHeight = $0 }
                 }
-                ScrollView {
+                ScrollViewReader { scroll in ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if let copy = store.keptSettings { KeptSettingsMessage(copy: copy) }
                         ForEach(store.missed) { alarm in
-                            WaitingRow(alarm: alarm, icon: "bell.slash.fill", state: "Missed", detail: "Missed: \(Format.moment(alarm.fireDate, now: now))",
+                            WaitingRow(kind: .missed, alarm: alarm, icon: "bell.slash.fill", state: "Missed", detail: "Missed: \(Format.moment(alarm.fireDate, now: now))",
                                        button: "OK", hint: "Hide the missed alarm") { store.dismissMissed(alarm) }
                         }
                         ForEach(store.snoozed) { alarm in
-                            WaitingRow(alarm: alarm, icon: "zzz", state: "Snoozed", detail: "Rings again at \(Format.moment(alarm.fireDate, now: now)), in \(Format.countdown(to: alarm.fireDate, from: now))",
+                            WaitingRow(kind: .snoozed, alarm: alarm, icon: "zzz", state: "Snoozed", detail: "Rings again at \(Format.moment(alarm.fireDate, now: now)), in \(Format.countdown(to: alarm.fireDate, from: now))",
                                        button: "Cancel", hint: "Cancel snooze") { store.cancelSnooze(alarm) }
                         }
                         ForEach(store.preferences.accounts) { account in
@@ -38,12 +39,12 @@ struct PanelView: View {
                         if store.preferences.accounts.isEmpty {
                             Text("Add an account to see its limits.").foregroundStyle(.secondary)
                         }
-                        CustomAlarmsSection(now: now, editing: editedAlarm).padding(.horizontal, 4)
+                        CustomAlarmsSection(now: now, editing: editedAlarm) { scroll.scrollTo($0) }.padding(.horizontal, 4)
                         if store.notifications.isDenied { DeniedHint().padding(.horizontal, 4) }
                     }
                     .padding(14)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
-                }
+                } }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: min(contentHeight, scrollLimit))
                 Divider()
@@ -60,7 +61,7 @@ struct PanelView: View {
     /// The panel must fit on a small screen. The ringing alarms stay in view, and the part below them scrolls.
     private var scrollLimit: CGFloat {
         let screen = screenHeight ?? NSScreen.main?.visibleFrame.height ?? 800
-        return max(min(620, screen - 60) - (store.ringing.isEmpty ? 0 : bannersHeight), 120)
+        return max(min(620, screen - 60 - (store.ringing.isEmpty ? 0 : bannersHeight)), 120)
     }
 
     private func isExpanded(_ account: Account) -> Binding<Bool> {
@@ -125,7 +126,7 @@ private struct AccountCard: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(isExpanded ? "Hides the details" : "Shows alarms and reset times")
             }
-            SourceHint(account: account)
+            SourceHint(account: account, now: now)
             ForEach(store.kinds(account)) { kind in
                 if isExpanded {
                     LimitSection(account: $account, kind: kind, now: now).padding(.bottom, 6)
@@ -170,7 +171,7 @@ private struct AccountCard: View {
             } else {
                 Spacer()
             }
-            if account[alarm: kind].isEnabled {
+            if account[alarm: kind].isEnabled || !account[levels: kind].percentages.isEmpty && store.showsUsageAlarms(account, kind) {
                 Image(systemName: "bell.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Alarm on")
             }
             Text(time).foregroundStyle(.secondary).frame(width: 60, alignment: .trailing)
@@ -223,14 +224,16 @@ private struct FooterLabelStyle: LabelStyle {
     }
 }
 
-/// Every alarm that rings has its own buttons. More than three would push the rest of the panel away.
+/// Every alarm that rings has its own buttons.
 private struct RingingBanners: View {
     let alarms: [PlannedAlarm]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(alarms.prefix(3)) { RingingBanner(alarm: $0, isFirst: $0.id == alarms[0].id) }
-            if alarms.count > 3 { Text(Format.waiting(alarms.count - 3)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10) }
+            ForEach(alarms.prefix(ActiveAlarms.mostBanners)) { RingingBanner(alarm: $0, isFirst: $0.id == alarms[0].id) }
+            if alarms.count > ActiveAlarms.mostBanners {
+                Text(Format.waiting(alarms.count - ActiveAlarms.mostBanners)).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+            }
         }
     }
 }
@@ -242,11 +245,11 @@ private struct RingingBanner: View {
 
     var body: some View {
         HStack {
-            Label { Text(alarm.title).lineLimit(2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
+            Label { AlarmTitle(alarm: alarm, lines: 2).help(alarm.title) } icon: { Image(systemName: "bell.and.waves.left.and.right.fill") }
                 .fontWeight(.semibold)
             Spacer()
-            Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.answer { store.snooze(alarm) } }.fixedSize()
-            Button("Stop") { store.answer { store.stop(alarm) } }
+            Button("Snooze \(Format.duration(minutes: store.preferences.snoozeMinutes))") { store.answer(.ringing, alarm) { store.snooze(alarm) } }.fixedSize()
+            Button("Stop") { store.answer(.ringing, alarm) { store.stop(alarm) } }
                 .buttonStyle(.borderedProminent).fixedSize()
                 .keyboardShortcut(isFirst ? .defaultAction : nil)
         }
@@ -258,6 +261,7 @@ private struct RingingBanner: View {
 /// An alarm that does not ring now: a snoozed one, or one that came too late.
 private struct WaitingRow: View {
     @Environment(AppStore.self) private var store
+    let kind: AlarmRow.Kind
     let alarm: PlannedAlarm
     let icon: String
     let state: String
@@ -270,11 +274,11 @@ private struct WaitingRow: View {
         HStack {
             Image(systemName: icon).foregroundStyle(.orange).accessibilityLabel(state)
             VStack(alignment: .leading, spacing: 1) {
-                Text(alarm.title).lineLimit(1).help(alarm.title)
+                AlarmTitle(alarm: alarm, lines: 1).help(alarm.title)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button(button) { store.answer(action) }.buttonStyle(.link).accessibilityLabel(hint)
+            Button(button) { store.answer(kind, alarm, action: action) }.buttonStyle(.link).accessibilityLabel(hint)
         }
         .font(.callout)
         .padding(10)
@@ -313,6 +317,7 @@ private struct SourceHint: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openSettings) private var openSettings
     let account: Account
+    let now: Date
 
     var body: some View {
         if account.limits == .noLimits {
@@ -332,6 +337,11 @@ private struct SourceHint: View {
             }
         } else if account.activeSource != nil, let problem = store.problems[account.id] {
             text(problem).foregroundStyle(.orange)
+            // A limit that had numbers before has no "Adjust".
+            if store.usage[account.id]?.isOlderThanADay(now) == true {
+                text("If this stays, you can set the times yourself. First turn off “Read usage automatically” in Settings > Accounts.")
+                    .foregroundStyle(.secondary)
+            }
         } else if store.usage[account.id] == nil {
             switch account.activeSource {
             case .claudeTool: text("Asking Claude Code…").foregroundStyle(.secondary)
@@ -369,7 +379,7 @@ private struct LimitSection: View {
     private static let presets = [0, 5, 10, 15, 30, 60]
 
     var body: some View {
-        let state = store.state(account, kind, now: now)
+        let state = store.state(account, kind, now: now), canAdjust = store.canAdjust(account, kind)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(kind.title).fontWeight(.medium)
@@ -385,11 +395,15 @@ private struct LimitSection: View {
             HStack {
                 Text(resetText(state)).font(.callout).foregroundStyle(.secondary)
                 Spacer()
-                Button(isAdjusting ? "Done" : "Adjust") { isAdjusting.toggle() }
-                    .buttonStyle(.link).font(.callout)
-                    .accessibilityLabel("Adjust \(kind.title) reset time")
+                if canAdjust {
+                    Button(isAdjusting ? "Done" : "Adjust") { isAdjusting.toggle() }
+                        .buttonStyle(.link).font(.callout)
+                        .accessibilityLabel("Adjust \(kind.title) reset time")
+                }
             }
-            if isAdjusting { ManualEditor(account: $account, kind: kind, reported: store.usage[account.id]?[kind]?.resetsAt) }
+            // The first numbers can arrive while the box is open.
+            .onChange(of: canAdjust) { isAdjusting = false }
+            if isAdjusting && canAdjust { ManualEditor(account: $account, kind: kind, reported: store.usage[account.id]?[kind]?.resetsAt) }
             alarmRow($account[alarm: kind])
             if showsCustomAlarm {
                 HStack {
@@ -401,13 +415,17 @@ private struct LimitSection: View {
             }
             if account[alarm: kind].isEnabled && state.reset == nil {
                 Text(state.usedPercentage == nil
-                     ? "This alarm cannot ring yet, because the reset time is not known. Click Adjust to set it."
+                     ? "This alarm cannot ring yet, because the reset time is not known." + (canAdjust ? " Click Adjust to set it." : "")
                      : "The alarm is ready. It gets its time when the next window starts.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if isTooLate(state) {
                 Text("That time has passed for this reset. The alarm waits for the next one.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if store.showsUsageAlarms(account, kind) {
+                UsageLevelsEditor(levels: $account[levels: kind], kind: kind, used: state.usedPercentage.map { Int($0.rounded()) } ?? 0,
+                                  reached: store.reached(account, kind, now: now), spent: store.spentLevels(account, kind, now: now))
             }
         }
     }
@@ -435,7 +453,7 @@ private struct LimitSection: View {
 
     private func alarmRow(_ alarm: Binding<ResetAlarm>) -> some View {
         HStack {
-            Toggle("Alarm", isOn: alarm.isEnabled)
+            Toggle("Reset alarm", isOn: alarm.isEnabled)
                 .toggleStyle(.switch).controlSize(.mini)
                 .onChange(of: alarm.wrappedValue.isEnabled) { _, on in if on { store.notifications.requestPermission() } }
             Spacer()
@@ -456,6 +474,106 @@ private struct LimitSection: View {
         let moment = Format.moment(reset, now: now)
         if state.hasPassed { return "Reset \(moment)" }
         return "Resets \(moment), in \(Format.countdown(to: reset, from: now))" + (state.isManual ? " (set by you)" : "")
+    }
+}
+
+/// The percentages at which an alarm rings. One line while there are none, and three in a row otherwise.
+private struct UsageLevelsEditor: View {
+    @Environment(AppStore.self) private var store
+    @Binding var levels: UsageLevels
+    let kind: LimitKind
+    let used: Int
+    /// The highest number of this period.
+    let reached: Int
+    /// The levels that ring no more in this period.
+    let spent: [Int]
+    /// The number that the user is typing, and the level that it will replace. Until it is complete, it does not count.
+    @State private var typed: (level: Int, number: Int)?
+    /// The level that was just added, until the cursor has left its field.
+    @State private var added: Int?
+    /// A level keeps its field when it gets another number, also if the order changes. So the cursor stays in the field that the user clicked.
+    @State private var fields: [Int: AnyHashable] = [:]
+
+    var body: some View {
+        let numbers = levels.percentages
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Usage alarms")
+                Spacer()
+                Button("Add", action: add)
+                    .buttonStyle(.link).disabled(numbers.count == UsageLevels.most)
+                    .accessibilityLabel("Add \(kind.title) usage alarm")
+            }
+            if !numbers.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 6) {
+                    ForEach(numbers.map { Level(id: fields[$0] ?? AnyHashable($0), number: $0) }) { field($0.number) }
+                }
+                .controlSize(.small)
+            }
+            if let hint { Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+        .font(.callout)
+        // The panel can close, or the card can fold, while a number is being typed.
+        .onDisappear { finish() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in finish() }
+    }
+
+    private struct Level: Identifiable {
+        let id: AnyHashable
+        let number: Int
+    }
+
+    private func field(_ level: Int) -> some View {
+        HStack(spacing: 3) {
+            NumberField(name: "\(kind.title) usage alarm", unit: "%", top: UsageLevels.range.upperBound,
+                        value: typed?.level == level ? typed!.number : level, step: { step(level, by: $0) },
+                        set: { typed = (level, $0) }, finish: { finish() }, takesFocus: added == level)
+            Button("Remove \(level)%", systemImage: "xmark.circle.fill") { remove(level) }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Remove \(level)%")
+        }
+    }
+
+    private var hint: String? {
+        let waiting = spent.filter { $0 != typed?.level }
+        guard !waiting.isEmpty else { return nil }
+        let list = waiting.map { "\($0)%" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+        return waiting.count == 1 ? "\(list) is already reached. It rings in the next period." : "\(list) are already reached. They ring in the next period."
+    }
+
+    /// Takes over what the user has typed, and then makes the change to `level`, which can have a new number by then.
+    /// A typed number that is not possible, or already there, gives way to the old one.
+    /// All in one step, because `levels` still has the old value when it is read again during a key press.
+    private func finish(_ level: Int = 0, then change: (inout UsageLevels, Int) -> Void = { _, _ in }) {
+        var new = levels, level = level
+        if let typed, new.replacing(typed.level, with: typed.number) != new {
+            replace(typed.level, with: typed.number, in: &new)
+            if typed.level == level { level = typed.number }
+        }
+        (typed, added) = (nil, nil)
+        change(&new, level)
+        if new != levels { levels = new }
+    }
+
+    private func replace(_ level: Int, with number: Int, in levels: inout UsageLevels) {
+        let new = levels.replacing(level, with: number)
+        guard new != levels else { return }
+        (fields[number], fields[level]) = (fields[level] ?? AnyHashable(level), AnyHashable(UUID()))
+        levels = new
+    }
+
+    private func step(_ level: Int, by change: Int) { finish(level) { replace($1, with: $1 + change, in: &$0) } }
+
+    private func remove(_ level: Int) { finish(level) { levels, level in levels = UsageLevels(levels.percentages.filter { $0 != level }) } }
+
+    private func add() {
+        var suggestion: Int?
+        finish { levels, _ in
+            suggestion = levels.suggestion(above: max(used, reached))
+            levels = UsageLevels(levels.percentages + [suggestion].compactMap(\.self))
+        }
+        guard let suggestion else { return }
+        added = suggestion
+        store.notifications.requestPermission()
     }
 }
 
@@ -548,11 +666,15 @@ struct ManualEditor: View {
 
 private struct CustomAlarmsSection: View {
     @Environment(AppStore.self) private var store
+    private static let noteField = "description"
     let now: Date
+    /// Scrolls the panel until the whole view with this id is in view, and not at all if it is.
+    let show: (String) -> Void
     @State private var editing: UUID?
+    @FocusState private var isTypingNote: Bool
 
-    init(now: Date, editing: UUID?) {
-        self.now = now
+    init(now: Date, editing: UUID?, show: @escaping (String) -> Void) {
+        (self.now, self.show) = (now, show)
         _editing = State(initialValue: editing)
     }
 
@@ -606,6 +728,10 @@ private struct CustomAlarmsSection: View {
             TextField("Name", text: alarm.label).textFieldStyle(.roundedBorder)
             TextField("Description (optional)", text: Binding { alarm.wrappedValue.note ?? "" } set: { alarm.wrappedValue.note = $0.isEmpty ? nil : $0 }, axis: .vertical)
                 .lineLimit(1...4).textFieldStyle(.roundedBorder)
+                // The field can be at the lower edge of the panel, and grow out of view while the user types.
+                .id(Self.noteField).focused($isTypingNote)
+                .onChange(of: alarm.wrappedValue.note) { if isTypingNote { show(Self.noteField) } }
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in if isTypingNote { show(Self.noteField) } }
                 // Return and Enter.
                 .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")]) { _ in addLine() }
             DatePicker("Time", selection: alarm.date, displayedComponents: [.date, .hourAndMinute])

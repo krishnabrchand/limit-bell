@@ -5,6 +5,8 @@ nonisolated enum LimitKind: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .fiveHour ? "5-hour limit" : "Weekly limit" }
     var shortTitle: String { self == .fiveHour ? "5h" : "Week" }
+    /// From the start of a period to its reset.
+    var length: TimeInterval { self == .fiveHour ? 5 * 3600 : 7 * 86400 }
 }
 
 /// One usage window as last reported by the provider.
@@ -12,6 +14,13 @@ nonisolated struct UsageWindow: Codable, Equatable {
     var usedPercentage: Double
     /// nil while no window is running: it starts with the next message.
     var resetsAt: Date?
+
+    /// Two reports of the same reset can differ by this many seconds.
+    static let resetShift: TimeInterval = 300
+    /// The number that the user sees.
+    var rounded: Int { Int(usedPercentage.rounded()) }
+    /// False after the reset, when the number is from the period before.
+    func isCurrent(_ now: Date) -> Bool { resetsAt.map { $0 > now } ?? true }
 }
 
 nonisolated struct UsageSnapshot: Codable, Equatable {
@@ -19,6 +28,11 @@ nonisolated struct UsageSnapshot: Codable, Equatable {
     var fiveHour: UsageWindow?
     var weekly: UsageWindow?
     var plan: String?
+
+    static let staleAfter: TimeInterval = 30 * 60
+    func isStale(_ now: Date) -> Bool { now.timeIntervalSince(capturedAt) > Self.staleAfter }
+    /// The source has probably stopped working for good.
+    func isOlderThanADay(_ now: Date) -> Bool { now.timeIntervalSince(capturedAt) > 86400 }
 
     subscript(kind: LimitKind) -> UsageWindow? {
         get { kind == .fiveHour ? fiveHour : weekly }
@@ -59,9 +73,9 @@ nonisolated struct UsageSnapshot: Codable, Equatable {
                 continue
             }
             let difference = newReset.timeIntervalSince(knownReset)
-            if difference > 300 {
+            if difference > UsageWindow.resetShift {
                 result[kind] = incoming
-            } else if difference >= -300 {
+            } else if difference >= -UsageWindow.resetShift {
                 result[kind] = UsageWindow(usedPercentage: max(known.usedPercentage, incoming.usedPercentage),
                                            resetsAt: incoming.resetsAt)
             }

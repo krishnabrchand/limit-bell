@@ -54,21 +54,41 @@ import UserNotifications
             center.removeAllPendingNotificationRequests()
         }
         for alarm in alarms where scheduled?.contains(alarm) != true || soundName != scheduledSound {
-            let content = UNMutableNotificationContent()
-            content.title = alarm.title
-            content.body = alarm.body
-            content.categoryIdentifier = "alarm"
-            if let title = alarm.titleAfterSnooze { content.userInfo = ["titleAfterSnooze": title] }
-            content.sound = UNNotificationSound(named: UNNotificationSoundName("\(soundName).aiff"))
             let trigger: UNNotificationTrigger = if let components = alarm.repeatComponents {
                 UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
             } else {
                 UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: alarm.fireDate), repeats: false)
             }
-            center.add(UNNotificationRequest(identifier: alarm.id, content: content, trigger: trigger))
+            center.add(UNNotificationRequest(identifier: alarm.id, content: content(alarm, soundName), trigger: trigger))
         }
         scheduled = alarms
         scheduledSound = soundName
+    }
+
+    /// Shows the notification at once. It replaces an older one of the same limit.
+    func deliver(_ alarm: PlannedAlarm, soundName: String) {
+        #if DEBUG
+        delivered.append(alarm)
+        #endif
+        guard isSchedulingEnabled else { return }
+        center.add(UNNotificationRequest(identifier: alarm.id, content: content(alarm, soundName), trigger: nil))
+    }
+
+    #if DEBUG
+    /// For the checks, because macOS does not allow notifications for this build.
+    @ObservationIgnored private(set) var delivered: [PlannedAlarm] = []
+    func actAsAuthorized() { isAuthorized = true }
+    #endif
+
+    private func content(_ alarm: PlannedAlarm, _ soundName: String) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        // macOS cuts a long title off at the end, where the percentage is.
+        content.title = alarm.usageParts == nil ? alarm.title : alarm.title(upTo: 40)
+        content.body = alarm.body
+        content.categoryIdentifier = "alarm"
+        content.userInfo = alarm.userInfo
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("\(soundName).aiff"))
+        return content
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -79,7 +99,7 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request
         let alarm = PlannedAlarm(id: request.identifier, title: request.content.title, body: request.content.body, fireDate: response.notification.date,
-                                 titleAfterSnooze: request.content.userInfo["titleAfterSnooze"] as? String)
+                                 userInfo: request.content.userInfo)
         let snoozes = response.actionIdentifier == "snooze"
         await MainActor.run { if snoozes { onSnooze(alarm) } else { onStop(alarm) } }
     }

@@ -91,7 +91,7 @@ struct AccountDetail: View {
                     Text("No limits").tag(PlanLimits?.some(.noLimits))
                 }
                 if account.limits == .noLimits {
-                    note("LimitBell shows no bars and rings no reset alarms for this account.")
+                    note("LimitBell shows no bars and rings no reset or usage alarms for this account.")
                 } else if account.provider.source == nil {
                     note("Google offers no official way for other apps to read Gemini usage. Set the reset times with Adjust in the panel. Alarms work as usual.")
                 } else {
@@ -99,7 +99,7 @@ struct AccountDetail: View {
                         Text("Read usage automatically")
                         Text(sourceText)
                     }
-                    if account.isAutomatic { source }
+                    if account.isAutomatic { source } else { note("Set the reset times with Adjust in the panel. Alarms work as usual.") }
                 }
             }
             Section {
@@ -111,8 +111,8 @@ struct AccountDetail: View {
 
     private var sourceText: String {
         switch account.provider {
-        case .claude: "From the Claude Code tool on this Mac, every 10 minutes. It uses no tokens."
-        case .codex: "From the Codex tool on this Mac, every 10 minutes."
+        case .claude: "From the Claude Code tool on this Mac, every 10 minutes, or every 5 while a usage alarm can ring. It uses no tokens."
+        case .codex: "From the Codex tool on this Mac, every 10 minutes, or every 5 while a usage alarm can ring."
         default: "From the Codex tool on this Mac. OpenAI is moving ChatGPT and Codex to one shared allowance on Plus, Pro and Business plans. Quick text chats do not count."
         }
     }

@@ -2,28 +2,20 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// What the panel shows for one limit.
-struct LimitState {
-    var usedPercentage: Double?
-    var reset: Date?
-    var isManual: Bool
-    /// The last known reset time has passed and no newer report has arrived.
-    var hasPassed: Bool
-}
-
 @Observable final class AppStore {
-    static let staleAfter: TimeInterval = 30 * 60
-
     var preferences: Preferences {
         didSet {
             guard preferences != oldValue else { return }
             save(preferences, key: "preferences")
+            watch.levelsChanged(from: oldValue, to: preferences, shown: usage, now: .now)
             refresh()
             // The window shows the snooze length.
             if !ringing.isEmpty { showRinging() }
         }
     }
     private(set) var usage: [UUID: UsageSnapshot]
+    /// How far the usage has come, for the usage alarms. Saved, so that no level rings twice after a restart.
+    private var watch: UsageWatch { didSet { if watch != oldValue { save(watch, key: "usageProgress") } } }
     /// Changes once a minute; drives the menu bar title.
     private(set) var minute = Date()
     /// The lists are saved apart from the preferences, so that no alarm is lost when LimitBell closes.
@@ -32,12 +24,14 @@ struct LimitState {
             for (key, list) in Self.lists(alarms) where savedLists[key] != list {
                 save(list, key: key)
                 savedLists[key] = list
-                pause.begin(uptime: ProcessInfo.processInfo.systemUptime)
             }
+            pause.place(alarms.rows, uptime: ProcessInfo.processInfo.systemUptime)
             if alarms.ringing != oldValue.ringing { showRinging() }
         }
     }
     var ringing: [PlannedAlarm] { alarms.ringing }
+    /// What the menu bar shows while an alarm rings.
+    var ringingTitle: String? { alarms.menuBarTitle }
     var snoozed: [PlannedAlarm] { alarms.snoozed }
     var missed: [PlannedAlarm] { alarms.missed }
     private(set) var bridgeStatus: [UUID: StatusLineBridge.Status] = [:]
@@ -54,7 +48,9 @@ struct LimitState {
     @ObservationIgnored private var savedLists: [String: [PlannedAlarm]] = [:]
     /// The alarms that rang when LimitBell closed, until they ring again.
     @ObservationIgnored private var unanswered: Set<String> = []
-    @ObservationIgnored private var pause = AnswerPause()
+    /// The usage alarms that start to ring at the end of this check.
+    @ObservationIgnored private var reached: [PlannedAlarm] = []
+    @ObservationIgnored private var pause: AnswerPause
     /// macOS shows no notification for an alarm that rings now, so the window shows it.
     @ObservationIgnored private var usesWindow = false
     @ObservationIgnored private var usageFileDates: [UUID: Date] = [:]
@@ -89,14 +85,20 @@ struct LimitState {
         keptSettings = defaults.string(forKey: "keptSettings")
         let preferences = saved ?? Preferences()
         self.preferences = preferences
-        usage = load("usageByAccount") ?? [:]
+        let usage: [UUID: UsageSnapshot] = load("usageByAccount") ?? [:]
+        self.usage = usage
+        var watch: UsageWatch = load("usageProgress") ?? UsageWatch()
+        watch.begin(with: usage)
+        self.watch = watch
         let wereRinging: [PlannedAlarm] = load("ringingAlarms") ?? []
         let alarms = ActiveAlarms(ringing: wereRinging, snoozed: load("snoozedAlarms") ?? [], missed: load("missedAlarms") ?? [])
         self.alarms = alarms
+        pause = AnswerPause(rows: alarms.rows)
         savedLists = Self.lists(alarms).merging(["ringingAlarms": wereRinging]) { $1 }
         unanswered = Set(wereRinging.map(\.id))
         // Fixes the identity of the first account, which the alarms and saved usage refer to.
         save(preferences, key: "preferences")
+        save(watch, key: "usageProgress")
     }
 
     func start() {
@@ -174,24 +176,35 @@ struct LimitState {
     // MARK: Limits
 
     func state(_ account: Account, _ kind: LimitKind, now: Date) -> LimitState {
-        let window = account.activeSource == nil ? nil : usage[account.id]?[kind]
-        let isCurrent = window.map { $0.resetsAt.map { $0 > now } ?? true } ?? false
-        let isManual = account.manual.isEnabled(kind)
-        let reset = isManual ? account.manual.reset(kind, now: now, calendar: .current) : window?.resetsAt
-        return LimitState(usedPercentage: isCurrent ? window?.usedPercentage : nil, reset: reset,
-                          isManual: isManual, hasPassed: reset.map { $0 <= now } ?? false)
+        account.state(kind, reported: usage[account.id], known: watch.known(account.id), now: now, calendar: .current)
+    }
+
+    /// The user can set the reset only for a limit without real numbers.
+    func canAdjust(_ account: Account, _ kind: LimitKind) -> Bool {
+        !account.isReported(kind, in: usage[account.id], known: watch.known(account.id))
     }
 
     /// The limits to show. None for an account that shares the login of another one.
     func kinds(_ account: Account) -> [LimitKind] {
         guard preferences.accountSharingFolder(with: account) == nil else { return [] }
-        return account.kinds(reported: usage[account.id])
+        return account.kinds(reported: usage[account.id], known: watch.known(account.id))
     }
 
     func isStale(_ account: Account, now: Date) -> Bool {
         guard account.activeSource != nil, let usage = usage[account.id] else { return false }
-        return now.timeIntervalSince(usage.capturedAt) > Self.staleAfter
+        return usage.isStale(now)
     }
+
+    /// Only for a limit that LimitBell has numbers for. Levels that are already there can always be removed.
+    func showsUsageAlarms(_ account: Account, _ kind: LimitKind) -> Bool {
+        preferences.allowsUsageAlarms(account, kind) && (usage[account.id]?[kind] != nil || !account[levels: kind].percentages.isEmpty)
+    }
+
+    /// The levels that wait for the next period.
+    func spentLevels(_ account: Account, _ kind: LimitKind, now: Date) -> [Int] { watch.spent(account, kind, now: now) }
+
+    /// The highest number of this period.
+    func reached(_ account: Account, _ kind: LimitKind, now: Date) -> Int { watch.reached(account, kind, now: now) }
 
     var menuBarText: String? {
         let shown = preferences.accounts.filter { $0.showsInMenuBar && !kinds($0).isEmpty }
@@ -213,9 +226,13 @@ struct LimitState {
         return texts.isEmpty ? nil : texts.joined(separator: "   ")
     }
 
+    /// The next numbers can be from another login. So the usage alarms start again too: none rings or waits any more, and only
+    /// the chosen levels stay.
     func clearUsage(_ account: Account) {
         usage[account.id] = nil
         save(usage, key: "usageByAccount")
+        watch.forget(account.id)
+        change { $0.drop { UsageAlarm.belongs($0, to: account.id) } }
         if let bridge = bridge(for: account) { try? FileManager.default.removeItem(at: bridge.usageURL) }
         usageFileDates[account.id] = nil
         if let folder = account.folderURL { asked[folder] = nil }
@@ -233,9 +250,11 @@ struct LimitState {
         var due: [PlannedAlarm] = []
         change {
             $0.keepOnly(owners: preferences.customAlarms.map(\.id) + preferences.accounts.map(\.id))
+            $0.drop { !preferences.wants($0) }
             due = $0.takeDue(now: now)
         }
         for alarm in due { fire(alarm, now: now) }
+        unanswered = []
         expireOneTimeAlarms(now: now)
         for account in preferences.accounts {
             switch account.activeSource {
@@ -247,6 +266,9 @@ struct LimitState {
             }
         }
         replan(now: now)
+        // After the plan has gone to macOS, because a new plan can remove notifications that are not shown yet.
+        for alarm in reached { ring(alarm, now: now) }
+        reached = []
         if !Calendar.current.isDate(now, equalTo: minute, toGranularity: .minute) { minute = now }
     }
 
@@ -257,14 +279,16 @@ struct LimitState {
               let data = FileManager.default.contents(atPath: path) else { return }
         usageFileDates[account.id] = modified
         guard let new = UsageSnapshot.parse(data) else { return }
-        setUsage(usage[account.id]?.merging(new) ?? new, account.id)
+        setUsage(usage[account.id]?.merging(new) ?? new, account.id, report: new)
     }
 
-    /// Asks the provider's tool every 10 minutes, and soon after a reset. Accounts in the same folder share the answer.
-    private func askTool(_ account: Account, now: Date, minimumAge: TimeInterval = 600) {
+    /// Asks the provider's tool every 10 minutes, or every 5 while a usage alarm can ring, and soon after a reset.
+    /// Accounts in the same folder share the answer.
+    private func askTool(_ account: Account, now: Date, minimumAge: TimeInterval? = nil) {
         guard areToolsEnabled, let source = account.activeSource, let folder = account.folderURL, !asking.contains(folder) else { return }
         let hasPassed = LimitKind.allCases.contains { kind in usage[account.id]?[kind]?.resetsAt.map { $0 <= now } ?? false }
         let isNew = usage[account.id] == nil && problems[account.id] == nil
+        let minimumAge = minimumAge ?? watch.interval(for: account, reported: usage[account.id], in: preferences, now: now)
         let wait = isNew ? 10 : hasPassed ? min(60, minimumAge) : minimumAge
         if let last = asked[folder], now.timeIntervalSince(last) < wait { return }
         asked[folder] = now
@@ -274,9 +298,11 @@ struct LimitState {
             var problem: String?
             do { answer = try await read(source, account, folder) } catch { problem = error.localizedDescription }
             asking.remove(folder)
+            // Cleared in the meantime: the answer can be from the old login.
+            guard asked[folder] == now else { return refresh() }
             for account in preferences.accounts where account.activeSource == source && account.folderURL == folder {
                 problems[account.id] = problem
-                if let answer { setUsage(answer, account.id) }
+                if let answer { setUsage(answer, account.id, report: answer) }
             }
             refresh()
         }
@@ -307,7 +333,14 @@ struct LimitState {
         refresh()
     }
 
-    private func setUsage(_ new: UsageSnapshot, _ id: UUID) {
+    /// `report` has just arrived, and `new` is what the panel shows because of it.
+    private func setUsage(_ new: UsageSnapshot, _ id: UUID, report: UsageSnapshot) {
+        if let account = preferences.accounts.first(where: { $0.id == id }) {
+            let reading = watch.read(report, shown: new, of: account, in: preferences, now: .now)
+            change { $0.update(with: reading) }
+            reached.removeAll { old in reading.reached.contains { $0.id == old.id } }
+            reached += reading.reached
+        }
         guard usage[id] != new else { return }
         usage[id] = new
         minute = Date()
@@ -315,31 +348,43 @@ struct LimitState {
     }
 
     #if DEBUG
-    func setSampleUsage(_ new: UsageSnapshot, _ id: UUID) { setUsage(new, id) }
+    func setSampleUsage(_ new: UsageSnapshot, _ id: UUID) { setUsage(new, id, report: new) }
+    func setSampleProblem(_ problem: String, _ id: UUID) { problems[id] = problem }
     #endif
 
     private func replan(now: Date) {
         let new = AlarmPlanner.plan(accounts: preferences.accounts, reset: { self.kinds($0).contains($1) ? self.state($0, $1, now: now).reset : nil },
+                                    isManual: { self.state($0, $1, now: now).isManual },
                                     custom: preferences.customAlarms, now: now, calendar: .current)
         change { $0.replan(new) }
         notifications.sync(alarms.plan, soundName: preferences.soundName, now: now)
     }
 
     /// Most checks change nothing. Then the views and the saved data stay as they are.
-    private func change(_ body: (inout ActiveAlarms) -> Void) {
+    private func change(isAnswer: Bool = false, _ body: (inout ActiveAlarms) -> Void) {
         var new = alarms
         body(&new)
-        if new != alarms { alarms = new }
+        guard new != alarms else { return }
+        if isAnswer { pause.begin(uptime: ProcessInfo.processInfo.systemUptime) }
+        alarms = new
     }
 
     private static func lists(_ alarms: ActiveAlarms) -> [String: [PlannedAlarm]] {
         ["ringingAlarms": alarms.ringing, "snoozedAlarms": alarms.snoozed, "missedAlarms": alarms.missed]
     }
 
-    private func fire(_ alarm: PlannedAlarm, now: Date) {
-        let useWindow = unanswered.remove(alarm.id) != nil || !notifications.isAuthorized
+    /// macOS cannot plan a usage alarm, so its notification goes out now. If the older alarm of the same limit still rings,
+    /// it gets the new text where it is, and the window needs no notification next to it.
+    private func ring(_ alarm: PlannedAlarm, now: Date) {
+        let isRinging = ringing.contains { $0.baseID == alarm.baseID }
+        if notifications.isAuthorized && !(isRinging && usesWindow) { notifications.deliver(alarm, soundName: preferences.soundName) }
+        fire(alarm, now: now, isRinging: isRinging)
+    }
+
+    private func fire(_ alarm: PlannedAlarm, now: Date, isRinging: Bool = false) {
+        let useWindow = unanswered.contains(alarm.id) || !notifications.isAuthorized
         // Otherwise the notification alone is enough.
-        guard preferences.ringUntilStopped || useWindow else { return }
+        guard preferences.ringUntilStopped || useWindow || isRinging else { return }
         // After a long sleep, or a long time closed, the panel only tells the user about it.
         guard now.timeIntervalSince(alarm.fireDate) < 3600 else { return change { $0.miss(alarm) } }
         usesWindow = useWindow || (usesWindow && !ringing.isEmpty)
@@ -367,38 +412,40 @@ struct LimitState {
             return
         }
         guard usesWindow else { return }
-        alarmWindow.show(first, waiting: ringing.count - 1, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in
-            self?.answer { self?.stop(first) }
+        let hasMoved = alarmWindow.show(first, waiting: ringing.count - 1, snoozeMinutes: preferences.snoozeMinutes) { [weak self] in
+            self?.answer(.ringing, first) { self?.stop(first) }
         } onSnooze: { [weak self] in
-            self?.answer { self?.snooze(first) }
+            self?.answer(.ringing, first) { self?.snooze(first) }
         }
+        // A window that opens, or moves up from the lower edge of the screen, can come under the pointer during a click.
+        if hasMoved { pause.begin(uptime: ProcessInfo.processInfo.systemUptime) }
     }
 
     /// For every button that answers an alarm, in the window and in the panel.
-    func answer(_ action: () -> Void) {
+    func answer(_ kind: AlarmRow.Kind, _ alarm: PlannedAlarm, action: () -> Void) {
         let isRepeatedKey = NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false
-        if pause.allowsAnswer(uptime: ProcessInfo.processInfo.systemUptime, isRepeatedKey: isRepeatedKey) { action() }
+        if pause.allowsAnswer(in: AlarmRow(kind, alarm), uptime: ProcessInfo.processInfo.systemUptime, isRepeatedKey: isRepeatedKey) { action() }
     }
 
     /// Stops only this alarm. The others keep ringing.
     func stop(_ alarm: PlannedAlarm) {
-        change { $0.stop(alarm, now: .now) }
+        change(isAnswer: true) { $0.stop(alarm, now: .now) }
         refresh()
     }
 
     /// Silences only this alarm now, and rings it again after the length from the settings.
     func snooze(_ alarm: PlannedAlarm) {
         let now = Date()
-        change { $0.snooze(alarm, until: now + Double(preferences.snoozeMinutes * 60), now: now) }
+        change(isAnswer: true) { $0.snooze(alarm, until: now + Double(preferences.snoozeMinutes * 60), now: now) }
         refresh()
     }
 
     func cancelSnooze(_ alarm: PlannedAlarm) {
-        change { $0.cancelSnooze(alarm) }
+        change(isAnswer: true) { $0.cancelSnooze(alarm) }
         refresh()
     }
 
-    func dismissMissed(_ alarm: PlannedAlarm) { change { $0.dismissMissed(alarm) } }
+    func dismissMissed(_ alarm: PlannedAlarm) { change(isAnswer: true) { $0.dismissMissed(alarm) } }
 
     func previewSound() { ringer.playOnce(soundName: preferences.soundName) }
 

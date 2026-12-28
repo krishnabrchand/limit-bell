@@ -292,6 +292,37 @@ func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
         #expect(a.ringing.isEmpty)
     }
 
+    /// While LimitBell was closed, the clock was set back by an hour. So the times of the saved alarms are in the future again.
+    @Test func ringingAlarmsRingAgainWhenTheClockWasSetBack() {
+        let ringing = [alarm(0, at: 3600), alarm(1, "reset", at: 3601)], snoozed = [alarm(2, "snooze.custom", at: 4200)]
+        // The tool still reports the same reset, a few seconds later.
+        let plan = [alarm(1, "reset", at: 3605)]
+        var a = ActiveAlarms(ringing: ringing, snoozed: snoozed)
+        check(&a, at: 0, plan: plan)
+        #expect(a.ringing == ringing && a.snoozed == snoozed && a.plan == snoozed)
+        // Also after a second restart, and an answer is final.
+        a = ActiveAlarms(ringing: a.ringing, snoozed: a.snoozed)
+        check(&a, at: 5, plan: plan)
+        #expect(a.ringing == ringing)
+        ringing.forEach { a.stop($0, now: now + 10) }
+        for seconds in [15.0, 3603, 3606, 3700] {
+            check(&a, at: seconds, plan: seconds < 3605 ? plan : [])
+            #expect(a.ringing.isEmpty && a.snoozed == snoozed, "\(seconds)")
+        }
+        // The snooze keeps its own time.
+        check(&a, at: 4200)
+        #expect(a.ringing == snoozed && a.snoozed.isEmpty)
+    }
+
+    /// macOS can still show the notification of an alarm that rang before the restart.
+    @Test func anAnswerBeforeTheFirstCheckIsFinalWhenTheClockWasSetBack() {
+        let reset = alarm(0, "reset", at: 3600)
+        var a = ActiveAlarms(ringing: [reset, alarm(1, at: 3600)])
+        a.stop(reset, now: now)
+        for seconds in [1.0, 3601] { check(&a, at: seconds, plan: seconds < 3600 ? [reset] : []) }
+        #expect(a.ringing == [alarm(1, at: 3600)])
+    }
+
     @Test(arguments: [("custom", "snooze.custom"), ("snooze.custom", "custom")]) func aRepeatingAlarmIsListedOnce(first: String, second: String) {
         var a = ActiveAlarms()
         a.ring(alarm(0, first))
@@ -316,13 +347,45 @@ func date(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
     }
 
     @Test func aFastSecondAnswerIsIgnored() {
-        var pause = AnswerPause()
-        #expect(pause.allowsAnswer(uptime: 0, isRepeatedKey: false))
-        #expect(!pause.allowsAnswer(uptime: 0, isRepeatedKey: true))
+        let row = AlarmRow(.ringing, alarm(0))
+        var pause = AnswerPause(rows: [row])
+        #expect(pause.allowsAnswer(in: row, uptime: 0, isRepeatedKey: false))
+        #expect(!pause.allowsAnswer(in: row, uptime: 0, isRepeatedKey: true))
         pause.begin(uptime: 100)
-        #expect(!pause.allowsAnswer(uptime: 100.4, isRepeatedKey: false))
-        #expect(pause.allowsAnswer(uptime: 100.6, isRepeatedKey: false))
-        #expect(!pause.allowsAnswer(uptime: 110, isRepeatedKey: true))
+        #expect(!pause.allowsAnswer(in: row, uptime: 100.4, isRepeatedKey: false))
+        #expect(pause.allowsAnswer(in: row, uptime: 100.6, isRepeatedKey: false))
+        #expect(!pause.allowsAnswer(in: row, uptime: 110, isRepeatedKey: true))
+    }
+
+    /// A new alarm must not block a click on the ones above it, but nothing may move under the pointer and be answered by mistake.
+    @Test func onlyNewAndMovedRowsWait() {
+        var a = ActiveAlarms(snoozed: [alarm(2, "snooze.custom", at: 600)], missed: [alarm(1, at: -9000)])
+        var pause = AnswerPause(rows: a.rows)
+        /// The rows that react to a click at this time.
+        func ready(_ time: Double) -> [AlarmRow] { a.rows.filter { pause.allowsAnswer(in: $0, uptime: time, isRepeatedKey: false) } }
+        #expect(a.rows.map(\.kind) == [.missed, .snoozed] && ready(0) == a.rows)
+        a.ring(alarm(0)); pause.place(a.rows, uptime: 100)
+        #expect(ready(100.4).isEmpty && ready(100.6) == a.rows)
+        // The first one keeps its place, all others move down.
+        a.ring(alarm(1)); pause.place(a.rows, uptime: 200)
+        #expect(ready(200.1) == [AlarmRow(.ringing, alarm(0))] && ready(200.6) == a.rows)
+        // The same rows once more, or the same alarm at its next time, change nothing on the screen.
+        a.ring(alarm(0, at: 86400)); pause.place(a.rows, uptime: 300)
+        #expect(ready(300.1) == a.rows)
+        // The first one goes, so the second one takes its place.
+        a.stop(alarm(0), now: now); pause.place(a.rows, uptime: 400)
+        #expect(ready(400.1).isEmpty && ready(400.6) == a.rows)
+    }
+
+    @Test func thePanelShowsThreeBannersAndThenALine() {
+        var a = ActiveAlarms()
+        let many = (0..<5).map { PlannedAlarm(id: "custom.\($0)", title: "\($0)", body: "", fireDate: now) }
+        many.prefix(3).forEach { a.ring($0) }
+        let three = a.rows
+        a.ring(many[3])
+        #expect(three.count == 3 && a.rows == three + [AlarmRow(.more)])
+        a.ring(many[4])
+        #expect(a.rows == three + [AlarmRow(.more)])
     }
 
     @Test func textsForTheMenuBarAndTheWindow() {

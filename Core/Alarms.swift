@@ -43,7 +43,7 @@ struct CustomAlarm: Codable, Equatable, Identifiable {
     }
 }
 
-/// Reset times the user sets by hand. When enabled, they replace the reported time.
+/// Reset times the user sets by hand. They count only for a limit without real numbers, see `Account.isReported`.
 struct ManualTimes: Codable, Equatable {
     var fiveHourEnabled = false
     var fiveHourReset = Date.distantPast
@@ -88,19 +88,54 @@ struct PlannedAlarm: Codable, Equatable, Identifiable {
     var repeatComponents: DateComponents?
     /// Replaces a title that is only true at the first ring, such as "resets in 10m".
     var titleAfterSnooze: String?
+    /// Only for a usage alarm: the highest level that the usage has reached.
+    var level: Int?
+    /// Only for a usage alarm: the reset. After it, the alarm would no longer be true.
+    var expires: Date?
+    /// Only for a reset alarm: the user has set the reset by hand.
+    var isManual: Bool?
 
     /// The id without the mark of a snooze.
     var baseID: String { id.hasPrefix("snooze.") ? String(id.dropFirst("snooze.".count)) : id }
 
     /// The same alarm, once more at another time. Snoozing it again replaces it.
     func snoozed(until date: Date) -> PlannedAlarm {
-        PlannedAlarm(id: "snooze.\(baseID)", title: titleAfterSnooze ?? title, body: body, fireDate: date)
+        PlannedAlarm(id: "snooze.\(baseID)", title: titleAfterSnooze ?? title, body: level == nil ? body : UsageAlarm.body(reset: expires, now: date),
+                     fireDate: date, level: level, expires: expires)
+    }
+}
+
+extension PlannedAlarm {
+    /// A usage alarm in two parts: the name of the account, which can be shortened, and the limit with the percentage, which must stay in view.
+    var usageParts: (name: String, usage: String)? {
+        guard level != nil, let colon = title.range(of: ": ", options: .backwards) else { return nil }
+        return (String(title[..<colon.lowerBound]), String(title[colon.upperBound...]))
+    }
+
+    /// For a place with little space. A usage alarm keeps at least the beginning of the name, also if it gets a little longer then.
+    func title(upTo length: Int) -> String {
+        guard let parts = usageParts else { return Format.shortened(title, to: length) }
+        return "\(Format.shortened(parts.name, to: max(length - parts.usage.count - 2, 8))): \(parts.usage)"
+    }
+
+    /// What a notification carries besides its text, so that Snooze works on it as in the app.
+    var userInfo: [String: Any] {
+        var info: [String: Any] = [:]
+        info["titleAfterSnooze"] = titleAfterSnooze
+        info["level"] = level
+        info["expires"] = expires
+        return info
+    }
+
+    nonisolated init(id: String, title: String, body: String, fireDate: Date, userInfo: [AnyHashable: Any]) {
+        self.init(id: id, title: title, body: body, fireDate: fireDate, titleAfterSnooze: userInfo["titleAfterSnooze"] as? String,
+                  level: userInfo["level"] as? Int, expires: userInfo["expires"] as? Date)
     }
 }
 
 enum AlarmPlanner {
-    static func plan(accounts: [Account], reset: (Account, LimitKind) -> Date?, custom: [CustomAlarm],
-                     now: Date, calendar: Calendar) -> [PlannedAlarm] {
+    static func plan(accounts: [Account], reset: (Account, LimitKind) -> Date?, isManual: (Account, LimitKind) -> Bool = { _, _ in false },
+                     custom: [CustomAlarm], now: Date, calendar: Calendar) -> [PlannedAlarm] {
         var result: [PlannedAlarm] = []
         for account in accounts { for kind in LimitKind.allCases {
             let alarm = account[alarm: kind]
@@ -113,7 +148,8 @@ enum AlarmPlanner {
                 title: alarm.minutesBefore == 0 ? "\(account.title): \(kind.title) reset" : "\(account.title): \(kind.title) resets in \(Format.duration(minutes: alarm.minutesBefore))",
                 body: alarm.minutesBefore == 0 ? "Your usage is available again." : "Reset: \(time).",
                 fireDate: fire,
-                titleAfterSnooze: alarm.minutesBefore == 0 ? nil : "\(account.title): \(kind.title)"))
+                titleAfterSnooze: alarm.minutesBefore == 0 ? nil : "\(account.title): \(kind.title)",
+                isManual: isManual(account, kind) ? true : nil))
         } }
         for alarm in custom {
             guard let fire = alarm.nextFire(after: now, calendar: calendar) else { continue }

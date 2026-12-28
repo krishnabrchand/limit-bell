@@ -5,7 +5,7 @@ import SwiftUI
 /// Uses its own preferences and folders, never the real ones.
 enum Snapshots {
     /// New for each run, also for the preferences, so that two runs at the same time do not disturb each other.
-    private static let root = FileManager.default.temporaryDirectory.appending(path: "limitbell-snapshots-\(UUID().uuidString)")
+    static let root = FileManager.default.temporaryDirectory.appending(path: "limitbell-snapshots-\(UUID().uuidString)")
     private static let defaults = UserDefaults(suiteName: root.appending(path: "preferences").path)!
 
     /// For the app itself while it draws, so that it does not load or save the real preferences either.
@@ -79,9 +79,14 @@ enum Snapshots {
         let returnKey = InputCheck.pressReturn(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
         store.preferences.customAlarms[0] = alarm
         store.preferences.accounts = accounts
+        store.preferences.customAlarms[0].note = nil
+        let lowerEdge = InputCheck.typeAtLowerEdge(in: PanelView(editedAlarm: alarm.id, screenHeight: 420).environment(store))
+        store.preferences.customAlarms[0] = alarm
 
         store.preferences.accounts[0].name = "Work"
-        let codex = Account(provider: .codex, name: "Work", folder: "~/.codex-work", showsInMenuBar: true)
+        var codex = Account(provider: .codex, name: "Work", folder: "~/.codex-work", showsInMenuBar: true)
+        // Its small bell stands for a usage alarm only.
+        codex[levels: .fiveHour] = UsageLevels([50, 100])
         let chatGPT = Account(provider: .chatGPT, folder: "~/.codex-sample-2")
         var gemini = Account(provider: .gemini, isAutomatic: false)
         gemini.manual.fiveHourEnabled = true
@@ -214,6 +219,42 @@ enum Snapshots {
         store.ringing.forEach(store.stop)
         store.snoozed.forEach(store.cancelSnooze)
 
+        // An alarm that starts to ring behind the first one must not block a click on the first one.
+        func ring(_ label: String, note: String? = nil) {
+            store.preferences.customAlarms = store.preferences.customAlarms.filter { !$0.isEnabled } + [CustomAlarm(label: label, date: Date(timeIntervalSinceNow: 0.3), note: note)]
+            RunLoop.main.run(until: .now + 0.35)
+            store.refresh()
+        }
+        /// Clicks in the window at the moment when a second alarm starts to ring. The distance is measured in the window with only the first one.
+        func clickWhileAnotherRings(_ button: Int, note: String?, _ distance: (NSRect) -> CGFloat) {
+            store.ringing.forEach(store.stop)
+            store.snoozed.forEach(store.cancelSnooze)
+            store.preferences.customAlarms = []
+            ring("First", note: note)
+            RunLoop.main.run(until: .now + 0.6)
+            guard let content = store.alarmWindow.contentView, InputCheck.buttons(in: content).count == 2 else { return }
+            let place = CGSize(width: 50, height: content.bounds.maxY - distance(InputCheck.buttons(in: content)[button]))
+            ring("Second")
+            InputCheck.click(fromTopRight: place, in: content)
+        }
+        clickWhileAnotherRings(0, note: nil) { $0.midY }
+        let countsAtOnce = waitingTitles() == ["Second"] && store.snoozed.isEmpty
+        click(snooze: false)
+        let secondClickWaits = waitingTitles().last == "Second"
+        // The upper edge of Snooze, close to Stop, next to a long text. The buttons must not move when the line about the second alarm appears.
+        clickWhileAnotherRings(1, note: "Check the numbers first, then write a summary and send it to the whole team before lunch.") { $0.maxY - 2 }
+        let buttonsStay = waitingTitles() == ["Second"] && store.snoozed.map(\.title) == ["First"]
+        store.ringing.forEach(store.stop)
+        store.snoozed.forEach(store.cancelSnooze)
+        store.preferences.customAlarms = []
+        ring("Snoozed")
+        store.ringing.forEach(store.snooze)
+        ring("First")
+        var next = ["Second", "Third", "Fourth"]
+        let behind = InputCheck.answerWhileAnotherRings(PanelView().environment(store)) { ring(next.removeFirst()) } alarms: { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
+        store.ringing.forEach(store.stop)
+        store.snoozed.forEach(store.cancelSnooze)
+
         // Many long alarms and accounts on a small screen.
         let usual = store.preferences
         store.preferences.accounts += (1...3).map { _ in Account(provider: .gemini, isAutomatic: false) }
@@ -222,8 +263,12 @@ enum Snapshots {
         store.refresh()
         let small = capture(PanelView(screenHeight: 640).environment(store), folder.appending(path: "panel-small-screen.png"))
         let large = capture(PanelView(screenHeight: 1400).environment(store), folder.appending(path: "panel-ringing-many.png"))
-        let heights = "panel height: \(Int(small)) on a screen of 640 \(small <= 640 ? "ok" : "WRONG"), \(Int(large)) on a large screen \(large <= 700 ? "ok" : "WRONG")"
         store.ringing.forEach(store.stop)
+        // The ringing alarms take no space from the rest if the screen is large enough.
+        let quiet = capture(PanelView(screenHeight: 1400).environment(store), folder.appending(path: "panel-large-screen.png"))
+        let heights = "panel height: \(Int(small.height)) on a screen of 640 \(small.height <= 640 && small.scroll >= 120 ? "ok" : "WRONG"), "
+            + "\(Int(large.height)) on a large screen, of which \(Int(large.scroll)) scroll \(large.scroll == 620 && quiet.scroll == 620 && large.height <= 1400 ? "ok" : "WRONG"), "
+            + "the ringing alarms are equally high on both \(abs(large.height - large.scroll - small.height + small.scroll) < 4 ? "ok" : "WRONG")"
         store.preferences = usual
 
         // An alarm that waited for more than an hour while LimitBell was closed does not ring, but the panel tells about it.
@@ -240,6 +285,14 @@ enum Snapshots {
         let staysMissed = missedAgain.ringing.isEmpty && missedAgain.missed == afterLongTime.missed && missedAgain.missed.count == 2
         missedAgain.missed.forEach(missedAgain.dismissMissed)
         let dismissed = missedAgain.missed.isEmpty && restart().missed.isEmpty
+        // The clock was set back in the meantime, so the times are in the future again.
+        let early = Date(timeIntervalSinceNow: 3000)
+        defaults.set(try? JSONEncoder().encode([PlannedAlarm(id: lateAlarms[0].id, title: "Rang before", body: "", fireDate: early)]), forKey: "ringingAlarms")
+        defaults.set(try? JSONEncoder().encode([lateAlarms[2].snoozed(until: early)]), forKey: "snoozedAlarms")
+        let clockSetBack = restart()
+        let ringsWithClockSetBack = clockSetBack.ringing.map(\.title) == ["Rang before"] && clockSetBack.snoozed.map(\.fireDate) == [early] && clockSetBack.missed.isEmpty
+        clockSetBack.ringing.forEach(clockSetBack.stop)
+        clockSetBack.snoozed.forEach(clockSetBack.cancelSnooze)
 
         // Snooze silences the alarm and rings it again, also when the app starts again in between.
         let snoozedAlarm = CustomAlarm(label: "Snoozed alarm", date: Date(timeIntervalSinceNow: 1), note: "Call back")
@@ -293,6 +346,8 @@ enum Snapshots {
         let withoutFile = startWithUnreadable(blocked)
         let inDefaults = defaults.data(forKey: "unreadablePreferences") == unreadable && withoutFile.keptSettings == ""
         capture(PanelView().environment(withoutFile), folder.appending(path: "panel-unreadable-no-file.png"))
+        let usageAlarms = usageAlarms(to: folder)
+        let adjust = adjust(to: folder)
         let result = """
         menu bar: \(store.menuBarText ?? "nil")
         rang: \(rang), window: \(window != nil), stopped: \(stopWorks), switched off: \(switchedOff)
@@ -301,13 +356,18 @@ enum Snapshots {
         \(snoozeLength)
         snooze: button silences it for 10 min \(snoozes), rings again after a restart \(ringsAgain), again and again \(snoozesTwice), deleting the alarm cancels it \(deletionCancels), cancel \(cancels)
         together: all ring \(allRing), a double-click stops one \(doubleClick), snoozes one, with the new length \(snoozesOne), deletes one \(deletesOne), an old notification stops no other \(oldNotification), all answered \(allAnswered)
-        restart: the ringing alarms ring again \(ringAfterRestart), an answered one does not \(answeredStaysAnswered), after more than an hour they are shown as missed \(missesOld), until OK \(staysMissed), \(dismissed)
+        restart: the ringing alarms ring again \(ringAfterRestart), an answered one does not \(answeredStaysAnswered), after more than an hour they are shown as missed \(missesOld), until OK \(staysMissed), \(dismissed), they ring also if the clock was set back \(ringsWithClockSetBack ? "ok" : "WRONG")
         \(answers)
+        a new alarm behind, in the window: Stop counts at once \(countsAtOnce ? "ok" : "WRONG"), a second click waits \(secondClickWaits ? "ok" : "WRONG"), Snooze stays in its place \(buttonsStay ? "ok" : "WRONG")
+        \(behind)
         \(heights)
         \(typingDescription)
         \(undo)
         \(returnKey)
+        \(lowerEdge)
         \(longText)
+        \(usageAlarms)
+        \(adjust)
         account removal works: \(removalWorks)
         unreadable settings kept in a file: \(inFile), or else in the defaults: \(inDefaults), new start: \(restarted.preferences.accounts.count == 1), message until OK: \(messageWorks), none on a normal start: \(store.keptSettings == nil)
         notifications authorized: \(store.notifications.isAuthorized), denied: \(store.notifications.isDenied)
@@ -316,9 +376,9 @@ enum Snapshots {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// Returns the height.
+    /// Returns the height of the picture, and of the part that scrolls.
     @discardableResult
-    private static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) -> CGFloat {
+    static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) -> (height: CGFloat, scroll: CGFloat) {
         let host = NSHostingView(rootView: view.background(background))
         let window = NSWindow(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
@@ -328,11 +388,11 @@ enum Snapshots {
         RunLoop.main.run(until: .now + 0.3)
         save(host, url)
         window.orderOut(nil)
-        return host.fittingSize.height
+        return (host.bounds.height, InputCheck.scrollHeight(in: host))
     }
 
     /// Two pixels per point on every screen, so that the text is sharp.
-    private static func save(_ view: NSView, _ url: URL) {
+    static func save(_ view: NSView, _ url: URL) {
         let size = view.bounds.size
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }

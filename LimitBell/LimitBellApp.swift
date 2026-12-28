@@ -81,9 +81,9 @@ private struct MenuBarLabel: View {
     let store: AppStore
 
     var body: some View {
-        if let alarm = store.ringing.first {
+        if let title = store.ringingTitle {
             Image(systemName: "bell.and.waves.left.and.right.fill")
-            Text(Format.shortened(alarm.title) + (store.ringing.count > 1 ? " +\(store.ringing.count - 1)" : ""))
+            Text(title)
         } else {
             Image(systemName: "bell.badge").accessibilityLabel("LimitBell")
             if let text = store.menuBarText { Text(text).monospacedDigit() }

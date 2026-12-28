@@ -50,6 +50,9 @@ struct Account: Codable, Equatable, Identifiable {
     var manual = ManualTimes()
     var fiveHourAlarm = ResetAlarm()
     var weeklyAlarm = ResetAlarm()
+    /// The usage alarms. Optional, because accounts saved by older versions do not have them.
+    var fiveHourLevels: UsageLevels?
+    var weeklyLevels: UsageLevels?
 
     /// "Claude" or "Claude – Work"
     var title: String { name.isEmpty ? provider.title : "\(provider.title) – \(name)" }
@@ -58,14 +61,31 @@ struct Account: Codable, Equatable, Identifiable {
     /// The source in use now; nil means the user sets the times.
     var activeSource: Provider.Source? { isAutomatic && limits != .noLimits ? provider.source : nil }
 
+    /// True if LimitBell gets the numbers of this limit by itself. Then the reported reset counts, and never a time set by hand.
+    /// `known` are the limits that have ever had numbers. So a failed reading, a period that has not started, a reset that has just
+    /// passed, or a report without this limit changes nothing. Only the user ends it: by turning the automatic reading off, or by
+    /// clearing the saved numbers.
+    func isReported(_ kind: LimitKind, in usage: UsageSnapshot?, known: Set<LimitKind> = []) -> Bool {
+        guard activeSource != nil, let usage else { return false }
+        return usage[kind] != nil || known.contains(kind)
+    }
+
+    func state(_ kind: LimitKind, reported usage: UsageSnapshot?, known: Set<LimitKind> = [], now: Date, calendar: Calendar) -> LimitState {
+        let window = activeSource == nil ? nil : usage?[kind]
+        let isManual = manual.isEnabled(kind) && !isReported(kind, in: usage, known: known)
+        let reset = isManual ? manual.reset(kind, now: now, calendar: calendar) : window?.resetsAt
+        return LimitState(usedPercentage: window.flatMap { $0.isCurrent(now) ? $0.usedPercentage : nil }, reset: reset,
+                          isManual: isManual, hasPassed: reset.map { $0 <= now } ?? false)
+    }
+
     /// The limits to show and to ring for. Empty when the plan has none.
-    func kinds(reported usage: UsageSnapshot?) -> [LimitKind] {
+    func kinds(reported usage: UsageSnapshot?, known: Set<LimitKind> = []) -> [LimitKind] {
         switch limits {
         case .noLimits: return []
         case .weeklyOnly: return [.weekly]
         case nil:
             guard activeSource != nil, let usage else { return LimitKind.allCases }
-            return LimitKind.allCases.filter { usage[$0] != nil || manual.isEnabled($0) }
+            return LimitKind.allCases.filter { usage[$0] != nil || (manual.isEnabled($0) && !isReported($0, in: usage, known: known)) }
         }
     }
 
@@ -86,6 +106,16 @@ struct Account: Codable, Equatable, Identifiable {
         get { kind == .fiveHour ? fiveHourAlarm : weeklyAlarm }
         set { if kind == .fiveHour { fiveHourAlarm = newValue } else { weeklyAlarm = newValue } }
     }
+}
+
+/// What the panel shows for one limit, and the reset that its alarm rings for.
+struct LimitState: Equatable {
+    var usedPercentage: Double?
+    var reset: Date?
+    /// The user has set this reset by hand.
+    var isManual: Bool
+    /// The last known reset time has passed and no newer report has arrived.
+    var hasPassed: Bool
 }
 
 enum MenuBarStyle: String, Codable, CaseIterable, Identifiable {

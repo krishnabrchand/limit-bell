@@ -6,7 +6,7 @@ import SwiftUI
 enum InputCheck {
     @Observable final class Model { var minutes = 0 }
 
-    private final class Window: NSWindow {
+    final class Window: NSWindow {
         // The fields behave as in the focused panel, without taking the real focus.
         override var isKeyWindow: Bool { true }
         override var canBecomeKey: Bool { true }
@@ -97,10 +97,110 @@ enum InputCheck {
         return "snooze length: " + steps.joined(separator: ", ")
     }
 
-    /// Clicks a button of the alarm window like a mouse: Stop, or the lower one, Snooze.
-    static func clickRight(in content: NSView, lower: Bool) {
-        if let window = content.window { click(NSPoint(x: content.bounds.maxX - 50, y: content.bounds.midY + (lower ? -14 : 14)), in: window) }
+    /// The buttons in window coordinates, from the top and from the left. SwiftUI uses one kind of view for normal buttons, and one for links.
+    /// The first kind is right only in a window that has just opened, because SwiftUI does not move these views later.
+    static func buttons(in content: NSView) -> [NSRect] {
+        all(NSView.self, in: content).filter { ["KeyViewProxy", "SwiftUIAppKitButton"].contains("\(type(of: $0))") }.map { $0.convert($0.bounds, to: nil) }
+            .sorted { ($0.maxY, $1.minX) > ($1.maxY, $0.minX) }
     }
+
+    /// Clicks a button of the alarm window like a mouse: Stop, or the lower one, Snooze. For an alarm with a short text.
+    static func clickRight(in content: NSView, lower: Bool) {
+        click(fromTopRight: CGSize(width: 50, height: lower ? 56 : 26), in: content)
+    }
+
+    static func click(fromTopRight distance: CGSize, in content: NSView) {
+        if let window = content.window { click(NSPoint(x: content.bounds.maxX - distance.width, y: content.bounds.maxY - distance.height), in: window) }
+    }
+
+    /// Another alarm starts to ring behind the first one. A click on the first one must count at once.
+    /// The rows that are new, or that have moved under the pointer, must wait.
+    static func answerWhileAnotherRings(_ panel: some View, ring: () -> Void, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
+        let (host, window) = open(panel)
+        defer { window.orderOut(nil) }
+        func update() { RunLoop.main.run(until: .now + 0.05); window.setContentSize(host.fittingSize); host.layoutSubtreeIfNeeded() }
+        func pause() { update(); RunLoop.main.run(until: .now + 0.7) }
+        /// From the top of the panel, which stays in its place.
+        func fromTop() -> [NSRect] { buttons(in: host).map { $0.offsetBy(dx: 0, dy: -host.bounds.height) } }
+        func click(_ button: NSRect) { self.click(NSPoint(x: button.midX, y: button.midY + host.bounds.height), in: window) }
+        pause()
+        let first = fromTop()
+        guard alarms() == (["First"], ["Snoozed"]), first.count > 3 else { return "a new alarm behind: WRONG, \(alarms()), \(first.count) buttons" }
+        let (stop, cancel) = (first[1], first[2])
+        var steps: [String] = []
+        func expect(_ name: String, _ ringing: [String], _ snoozed: [String]) {
+            steps.append("\(name) \(alarms() == (ringing, snoozed) ? "ok" : "WRONG (ringing \(alarms().ringing), snoozed \(alarms().snoozed))")")
+        }
+        ring(); update()
+        guard let movedCancel = fromTop().first(where: { $0.size == cancel.size }), movedCancel.minY < cancel.minY else { return "a new alarm behind: WRONG, no new row" }
+        let newStop = stop.offsetBy(dx: 0, dy: movedCancel.minY - cancel.minY)
+        click(newStop); expect("Stop of the new row waits", ["First", "Second"], ["Snoozed"])
+        click(movedCancel); expect("Cancel of the moved row waits", ["First", "Second"], ["Snoozed"])
+        click(stop); expect("Stop of the first row counts", ["Second"], ["Snoozed"])
+        pause(); ring(); update()
+        press("\r", 36, in: window); expect("Return counts", ["Third"], ["Snoozed"])
+        // The same places work after the pause.
+        pause(); ring(); pause()
+        click(movedCancel); expect("later Cancel works", ["Third", "Fourth"], [])
+        pause()
+        click(newStop); expect("Stop of the new row too", ["Third"], [])
+        return "a new alarm behind, in the panel: " + steps.joined(separator: ", ")
+    }
+
+    /// Types in the description while it is at the lower edge of the part that scrolls. The whole field must stay in view, and the cursor
+    /// with it. The panel must not move without a need.
+    static func typeAtLowerEdge(in panel: some View) -> String {
+        let (host, window) = open(panel)
+        defer { window.orderOut(nil) }
+        guard let field = descriptionField(host, window), let area = field.enclosingScrollView, let content = area.documentView else { return "lower edge: WRONG, no field" }
+        var steps: [String] = []
+        func expect(_ name: String, _ isRight: Bool, _ detail: String = "") { steps.append("\(name) " + (isRight ? "ok" : "WRONG" + detail)) }
+        func offset() -> CGFloat { area.contentView.bounds.minY }
+        /// Puts the lower edge of the area at this distance below the top of the field.
+        func scroll(_ distance: CGFloat) {
+            area.contentView.scroll(to: NSPoint(x: 0, y: field.convert(field.bounds, to: content).minY + distance - area.contentView.bounds.height))
+            area.reflectScrolledClipView(area.contentView)
+            wait()
+        }
+        func isFieldInView() -> Bool { area.contentView.bounds.contains(field.convert(field.bounds, to: content)) }
+        /// Counts the keys after which a part of the field is out of view.
+        func type(_ text: String) -> Int {
+            text.reduce(0) { hidden, c in
+                press(c == "\n" ? "\r" : String(c), c == "\n" ? 36 : 0, in: window)
+                // A busy Mac can need a moment longer.
+                let end = Date(timeIntervalSinceNow: 0.5)
+                repeat { RunLoop.main.run(until: .now + 0.05) } while !isFieldInView() && Date() < end
+                return hidden + (isFieldInView() ? 0 : 1)
+            }
+        }
+        expect("the open form does not scroll", offset() == 0 && !isFieldInView(), " (\(offset()))")
+        window.makeFirstResponder(field)
+        scroll(field.bounds.height)
+        let start = offset()
+        expect("starts at the edge", isFieldInView() && start > 0, " (\(start))")
+        var hidden = type("Send it")
+        expect("one line does not scroll", hidden == 0 && offset() == start, " (cut off after \(hidden) keys, \(start), \(offset()))")
+        hidden = type(" to the team and ask everyone for the open points before lunch")
+        expect("long text", hidden == 0, " (cut off after \(hidden) keys)")
+        hidden = type("\n\n")
+        expect("Return", hidden == 0, " (cut off after \(hidden) keys)")
+        // Only the upper half of the field is in view, and the cursor is below.
+        scroll(field.bounds.height / 2)
+        hidden = type("x")
+        expect("a hidden cursor comes back", hidden == 0, " (cut off)")
+        guard let editor = window.firstResponder as? NSTextView else { return "lower edge: WRONG, no cursor" }
+        editor.selectAll(nil)
+        _ = type("x")
+        // With enough space below, the field can grow without a move.
+        scroll(field.bounds.height + 70)
+        let free = offset()
+        hidden = type("\n\nabc")
+        expect("no jump in the middle", hidden == 0 && offset() == free, " (cut off after \(hidden) keys, \(free), \(offset()))")
+        return "typing at the lower edge: " + steps.joined(separator: ", ")
+    }
+
+    /// The height of the part of the panel that scrolls.
+    static func scrollHeight(in host: NSView) -> CGFloat { all(NSScrollView.self, in: host).first?.bounds.height ?? 0 }
 
     /// Double-clicks and holds Return on the first of several ringing alarms. Each gesture must answer one alarm, and the next one must work again.
     static func answerInPanel(_ panel: some View, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
@@ -132,7 +232,7 @@ enum InputCheck {
         return "answers in the panel: " + steps.joined(separator: ", ")
     }
 
-    private static func click(_ point: NSPoint, in window: NSWindow) {
+    static func click(_ point: NSPoint, in window: NSWindow) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             window.sendEvent(event)
@@ -240,7 +340,7 @@ enum InputCheck {
         return "long alarm: window \(Int(host.fittingSize.height)) high, text \(Int(text.frame.height)), shown \(Int(area.contentView.bounds.height))"
     }
 
-    private static func open(_ view: some View) -> (NSView, Window) {
+    static func open(_ view: some View) -> (NSView, Window) {
         let host = NSHostingView(rootView: view)
         let window = Window(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -258,14 +358,14 @@ enum InputCheck {
         return fields.count == 2 ? fields.min { $0.convert($0.bounds, to: nil).maxY < $1.convert($1.bounds, to: nil).maxY } : nil
     }
 
-    private static func wait() { RunLoop.main.run(until: .now + 0.15) }
+    static func wait() { RunLoop.main.run(until: .now + 0.15) }
 
-    private static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+    static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
         ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
 
     /// With `repeats`, the key is held down for a while.
-    private static func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], repeats: Int = 0, in window: NSWindow) {
+    static func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], repeats: Int = 0, in window: NSWindow) {
         for (i, type) in ([.keyDown] + Array(repeating: .keyDown, count: repeats) + [.keyUp] as [NSEvent.EventType]).enumerated() {
             if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: type == .keyDown && i > 0, keyCode: code) {
                 // Through the queue of this app, so that it is the current event, like a real key.
