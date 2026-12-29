@@ -62,11 +62,20 @@ extension Preferences {
     /// First the usual folder of each tool, also if no account uses it, because the desktop apps always use it. Then the other login folders of the accounts.
     func taskHooks(_ dataDirectory: URL) -> [TaskHooks] {
         TaskTool.allCases.flatMap { tool in
-            let users = accounts.filter { $0.provider.source == tool.usualAccount.provider.source }
             var folders: [URL] = []
-            for folder in ([tool.usualAccount] + users).compactMap(\.folderURL) where !folders.contains(folder) { folders.append(folder) }
+            for folder in ([tool.usualAccount] + users(of: tool)).compactMap(\.folderURL) where !folders.contains(folder) { folders.append(folder) }
             return folders.map { TaskHooks(tool: tool, loginFolder: $0, dataDirectory: dataDirectory) }
         }
+    }
+
+    private func users(of tool: TaskTool) -> [Account] { accounts.filter { $0.provider.source == tool.usualAccount.provider.source } }
+
+    /// "Claude Code", or "Claude Code – Work, Private" with the names of the accounts in this folder.
+    func title(_ hooks: TaskHooks) -> String {
+        var names: [String] = []
+        // A Codex and a ChatGPT account can have the same name.
+        for account in users(of: hooks.tool) where account.folderURL == hooks.file.folder && !account.name.isEmpty && !names.contains(account.name) { names.append(account.name) }
+        return names.isEmpty ? hooks.tool.title : "\(hooks.tool.title) – \(names.joined(separator: ", "))"
     }
 
     /// The connected folders that no account uses any more. Settings does not show them, so the user could not disconnect them.

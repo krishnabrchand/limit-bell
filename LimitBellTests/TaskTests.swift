@@ -536,6 +536,19 @@ import Testing
         #expect(preferences(work, codex).taskHooks(data).map(\.isUsual) == [true, false, true, false])
     }
 
+    @Test func theTitleNamesTheAccounts() {
+        func titles(_ p: Preferences) -> [String] { p.taskHooks(data).map(p.title) }
+        #expect(titles(preferences()) == ["Claude Code", "Codex"])
+        #expect(titles(preferences(Account(provider: .claude), Account(provider: .claude, folder: "~/.claude-work"))) == ["Claude Code", "Claude Code", "Codex"])
+        var p = preferences(Account(provider: .claude, name: "Work", folder: "~/.claude-work"), Account(provider: .claude, name: "Private"), Account(provider: .codex, name: "Private"))
+        #expect(titles(p) == ["Claude Code – Private", "Claude Code – Work", "Codex – Private"])
+        // Several accounts in one folder, in the order of the list. One has no name, and one the same name.
+        p.accounts += [Account(provider: .chatGPT, name: "Private"), Account(provider: .chatGPT), Account(provider: .chatGPT, name: "Team"), Account(provider: .gemini, name: "Home")]
+        #expect(titles(p) == ["Claude Code – Private", "Claude Code – Work", "Codex – Private, Team"])
+        p.accounts[0].name = "Office"
+        #expect(titles(p)[1] == "Claude Code – Office")
+    }
+
     @Test(arguments: TaskTool.allCases) func theUsualFolderStaysConnected(_ tool: TaskTool) {
         let provider = tool.usualAccount.provider, usual = hooks(tool, provider.defaultFolder!), work = hooks(tool, "~/.other-login")
         var p = preferences(Account(provider: provider))

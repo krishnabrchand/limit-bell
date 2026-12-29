@@ -396,9 +396,9 @@ The panel shows how many tasks run now. Below that, you see the last five that a
 
 #### Which rows to connect
 
-**Settings > Tasks** has one row for each login folder. The first row of each tool is always the normal folder, `~/.claude` or `~/.codex`, also if no account in LimitBell uses it.
+**Settings > Tasks** has one row for each login folder. The first row of each tool is always the normal folder, `~/.claude` or `~/.codex`, also if no account in LimitBell uses it. The title of a row has the names of the accounts with this folder, for example **Claude Code – Work**.
 
-- **Normal folder:** connect it if you work in the Claude app or the ChatGPT app, or in Terminal without naming a folder. The apps use this folder with every account.
+- **Normal folder:** connect it if you work in the Claude app or the ChatGPT app, or in Terminal without naming a folder. The apps use this folder with every account, not only with the one in the title.
 - **Another folder:** connect it if you work with your [second login](#8-several-accounts-at-one-provider) in Terminal.
 
 You can connect both. The normal folder stays connected until you click **Disconnect** in its row, also if you change or remove accounts.
@@ -898,11 +898,11 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 144 tests in 19 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 145 tests in 19 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the DMG
 
-1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0.2) in the build settings.
+1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0.3) in the build settings.
 2. Build the finished app, as shown above.
 3. Make the DMG. It has the app and a shortcut to Applications:
 

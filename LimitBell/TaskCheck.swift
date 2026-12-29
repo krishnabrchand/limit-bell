@@ -52,7 +52,7 @@ extension Snapshots {
         store.refreshBridgeStatus()
         expect("no line before Connect", store.connectedTools.isEmpty && !shows(PanelView(store), "tasks-none", "Claude tasks running"))
         store.setTasksConnected(true, hooks)
-        expect("connected", settingsShow(store, "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow", "Used by the Claude app", "Used by the ChatGPT app"))
+        expect("connected", settingsShow(store, "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow", "by the Claude app with any account", "by the ChatGPT app with any account"))
 
         /// As the hook writes it. Process 1 always runs.
         func write(_ project: String, _ kind: String, _ event: String, ago: Double, _ tasks: String = "") {
@@ -151,6 +151,11 @@ extension Snapshots {
         writeCodex("shop", "stop", "SubagentStop", ago: 0, agent: "~agent")
         RunLoop.main.run(until: .now + TaskWatch.pause + 0.1)
         expect("all of both", titles(store) == ["All tasks are done"] && store.ringing[0].body.hasPrefix("2 tasks, "), titles(store).joined())
+        let long = "A very long name that does not fit into one row of the settings, not even in a wide window"
+        store.preferences.accounts[0].name = "Work"
+        store.preferences.accounts[1].name = long
+        store.preferences.accounts.append(Account(provider: .claude, name: "Private"))
+        expect("the names of the accounts", settingsShow(store, "settings-tasks-names", "Private", "Work", "A very long name") && !reads("settings-tasks-names", ["wide window"]))
         store.setTasksConnected(false, codex)
         expect("Disconnect Codex", store.connectedTools == [.claude] && codexFile.hasOnlyOneHook)
         store.setTasksConnected(false, hooks)

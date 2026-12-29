@@ -262,10 +262,12 @@ struct TasksView: View {
                     Button("Connect") { store.setTasksConnected(true, hooks) }.disabled(status != .notConnected)
                 }
             }
+            .fixedSize()
         } label: {
-            Text(hooks.tool.title)
+            let title = store.preferences.title(hooks)
+            Text(title).lineLimit(1).help(title)
             Text((hooks.file.url.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
-            if hooks.isUsual { Text("Used by the \(hooks.tool.app) app and by Terminal") }
+            if hooks.isUsual { Text("Used by Terminal, and by the \(hooks.tool.app) app with any account") }
         }
         if store.state.missesApp(hooks) {
             Text("LimitBell does not see the tasks in the \(hooks.tool.app) app. If you want messages about them too, click **Connect** here.")
