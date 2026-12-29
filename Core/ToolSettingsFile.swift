@@ -12,8 +12,8 @@ nonisolated enum TaskTool: String, Codable, CaseIterable, Identifiable {
 }
 
 /// The file with the hooks in one login folder: settings.json of Claude Code, which also has the status line, or hooks.json of Codex.
-struct ToolSettingsFile: Hashable {
-    enum Connection: Equatable { case notConnected, connected, folderMissing, unreadableSettings }
+struct ToolSettingsFile: Hashable, Codable {
+    enum Connection: String, Codable { case notConnected, connected, folderMissing, unreadableSettings }
     struct Problem: LocalizedError { var errorDescription: String? }
 
     var tool = TaskTool.claude

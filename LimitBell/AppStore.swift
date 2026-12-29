@@ -1,6 +1,6 @@
 import AppKit
 import Observation
-import SwiftUI
+import ServiceManagement
 
 @Observable final class AppStore {
     var preferences: Preferences {
@@ -37,7 +37,7 @@ import SwiftUI
     private(set) var bridgeStatus: [UUID: ToolSettingsFile.Connection] = [:]
     /// Whether the tools tell LimitBell about their tasks, for each login folder.
     private(set) var taskStatus: [TaskHooks: ToolSettingsFile.Connection] = [:]
-    private(set) var taskProblem: (hooks: TaskHooks, text: String)?
+    private(set) var taskProblem: TaskProblem?
     private(set) var runningTasks: [TaskTool: Int] = [:]
     /// Codex runs new hooks only after the user has allowed it. LimitBell knows about that when the first event arrives.
     private(set) var hasSeenCodexTask: Bool { didSet { defaults.set(hasSeenCodexTask, forKey: "hasSeenCodexTask") } }
@@ -47,6 +47,8 @@ import SwiftUI
     private(set) var problems: [UUID: String] = [:]
     /// The copy of settings that could not be read, until the user has seen the message about it. Empty when it is not in a file.
     private(set) var keptSettings: String?
+    /// Why macOS does not open LimitBell at login.
+    private(set) var loginProblem: String?
     /// The account that the settings window shows.
     var selectedAccount: UUID?
 
@@ -57,6 +59,8 @@ import SwiftUI
     /// The alarms that rang when LimitBell closed, until they ring again.
     @ObservationIgnored private var unanswered: Set<String> = []
     @ObservationIgnored private var taskWatch = TaskWatch(now: .now)
+    /// As they were at the last check.
+    @ObservationIgnored private var sessions: [TaskSession] = []
     /// The usage alarms, and those for tasks, that start to ring at the end of this check.
     @ObservationIgnored private var reached: [PlannedAlarm] = []
     @ObservationIgnored private var pause: AnswerPause
@@ -67,7 +71,8 @@ import SwiftUI
     @ObservationIgnored private var schedules: [URL: ToolSchedule] = [:]
     /// Off while drawing snapshots, so that only sample data is used.
     @ObservationIgnored var areToolsEnabled = true
-    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private let clock = Clock()
+    @ObservationIgnored private let files = FileWatch()
     @ObservationIgnored private var isRefreshing = false
     @ObservationIgnored private let ringer = Ringer()
     @ObservationIgnored let alarmWindow = AlarmWindow()
@@ -126,15 +131,9 @@ import SwiftUI
         for (hooks, status) in taskStatus where status == .connected { try? hooks.installScript() }
         // An alarm can be due right now. Then it matters if macOS has already shown a notification for it.
         Task { await notifications.updateStatus(); refresh() }
-        let timer = Timer(timeInterval: 5, repeats: true) { _ in
-            MainActor.assumeIsolated { [weak self] in self?.refresh() }
-        }
-        timer.tolerance = 1
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { [weak self] in self?.refreshNow() }
-        }
+        clock.start { [weak self] in self?.refresh() } onWake: { [weak self] in self?.refreshNow() }
+        files.onChange = { [weak self] in self?.refresh() }
+        refresh()
     }
 
     /// Hides the message. The copy itself stays.
@@ -145,14 +144,15 @@ import SwiftUI
 
     // MARK: Accounts
 
-    /// Stays valid for a view that is still on screen when its account is deleted.
-    func binding(for account: Account) -> Binding<Account> {
-        Binding { [weak self] in
-            self?.preferences.accounts.first { $0.id == account.id } ?? account
-        } set: { [weak self] new in
-            guard let self, let i = preferences.accounts.firstIndex(where: { $0.id == account.id }) else { return }
-            preferences.accounts[i] = new
-        }
+    /// Does nothing if the account is gone in the meantime.
+    func change(_ account: Account, _ body: (inout Account) -> Void) {
+        guard let i = preferences.accounts.firstIndex(where: { $0.id == account.id }) else { return }
+        body(&preferences.accounts[i])
+    }
+
+    func change(_ alarm: CustomAlarm, _ body: (inout CustomAlarm) -> Void) {
+        guard let i = preferences.customAlarms.firstIndex(where: { $0.id == alarm.id }) else { return }
+        body(&preferences.customAlarms[i])
     }
 
     func addAccount(_ provider: Provider) {
@@ -182,7 +182,7 @@ import SwiftUI
         guard folder != account.folder, disconnectIfNeeded(account) else { return }
         clearUsage(account)
         problems[account.id] = nil
-        binding(for: account).wrappedValue.folder = folder
+        change(account) { $0.folder = folder }
         disconnectHiddenTasks()
         refresh()
     }
@@ -290,6 +290,18 @@ import SwiftUI
         for alarm in reached { ring(alarm, now: now) }
         reached = []
         if !Calendar.current.isDate(now, equalTo: minute, toGranularity: .minute) { minute = now }
+        waitForNext(after: now)
+    }
+
+    /// Nothing happens between the files that change and these moments. The next minute is one of them, so a mistake lasts a minute at most.
+    private func waitForNext(after now: Date) {
+        let folders = Set(preferences.accounts.filter { $0.activeSource != nil }.compactMap(\.folderURL))
+        var moments = [Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60 + 60)]
+        moments += alarms.plan.map(\.fireDate) + alarms.ringing.compactMap(\.expires)
+        moments += folders.compactMap { schedules[$0]?.next } + [taskWatch.nextCheck(sessions, after: now)].compactMap(\.self)
+        clock.wait(until: moments.filter { $0 > now }.min()!)
+        files.watch(preferences.accounts.filter { bridgeStatus[$0.id] == .connected }.compactMap { bridge(for: $0)?.dataDirectory } + eventFolders,
+                    processes: Set(runningTasks.isEmpty ? [] : sessions.flatMap { [$0] + $0.agents }.flatMap(\.events.values).map(\.process)))
     }
 
     private func loadStatusLineUsage(_ account: Account) {
@@ -468,12 +480,7 @@ import SwiftUI
 
     // MARK: Claude Code connection
 
-    func bridge(for account: Account) -> StatusLineBridge? {
-        guard account.provider.source == .claudeTool, let folder = account.folderURL else { return nil }
-        // The default folder keeps the place it had in version 1, so that an existing connection stays valid.
-        let data = account.folder == nil ? dataDirectory : dataDirectory.appending(path: "accounts/\(account.id.uuidString)")
-        return StatusLineBridge(claudeDirectory: folder, dataDirectory: data)
-    }
+    func bridge(for account: Account) -> StatusLineBridge? { account.bridge(dataDirectory) }
 
     func refreshBridgeStatus() {
         for account in preferences.accounts { bridgeStatus[account.id] = bridge(for: account)?.status }
@@ -496,16 +503,7 @@ import SwiftUI
     // MARK: Tasks of Claude Code and Codex
 
     /// For the login folders of all accounts, or for the usual one of each tool.
-    var taskHooks: [TaskHooks] {
-        TaskTool.allCases.flatMap { tool in
-            let accounts = preferences.accounts.filter { $0.provider.source == (tool == .claude ? .claudeTool : .codexTool) }
-            var folders: [URL] = []
-            for folder in (accounts.isEmpty ? [Account(provider: tool == .claude ? .claude : .codex)] : accounts).compactMap(\.folderURL) where !folders.contains(folder) {
-                folders.append(folder)
-            }
-            return folders.map { TaskHooks(tool: tool, loginFolder: $0, dataDirectory: dataDirectory) }
-        }
-    }
+    var taskHooks: [TaskHooks] { preferences.taskHooks(dataDirectory) }
 
     var connectedTools: [TaskTool] { TaskTool.allCases.filter { tool in taskStatus.contains { $0.key.tool == tool && $0.value == .connected } } }
 
@@ -520,7 +518,7 @@ import SwiftUI
             }
             if connect { try hooks.connect() } else { try hooks.disconnect() }
         } catch {
-            taskProblem = (hooks, error.localizedDescription)
+            taskProblem = TaskProblem(hooks: hooks, text: error.localizedDescription)
         }
         refreshBridgeStatus()
         // What happened before does not count.
@@ -534,16 +532,21 @@ import SwiftUI
         refreshBridgeStatus()
     }
 
+    /// Where the hooks of the connected tools leave their files.
+    private var eventFolders: [URL] { connectedTools.map { TaskHooks(tool: $0, loginFolder: dataDirectory, dataDirectory: dataDirectory).eventsURL } }
+
     private func checkTasks(now: Date) {
         let tools = connectedTools
         guard !tools.isEmpty else {
             // The tool can be writing its settings right now.
             if taskStatus.values.contains(.unreadableSettings) { return }
             change { $0.updateTasks { _ in nil } }
-            (runningTasks, finishedTasks) = ([:], [])
+            if !runningTasks.isEmpty { runningTasks = [:] }
+            if !finishedTasks.isEmpty { finishedTasks = [] }
+            sessions = []
             return
         }
-        let sessions = tools.flatMap { tool in
+        sessions = tools.flatMap { tool in
             let folder = TaskHooks(tool: tool, loginFolder: dataDirectory, dataDirectory: dataDirectory).eventsURL, sessions = TaskSession.load(from: folder, tool: tool)
             TaskSession.cleanUp(sessions, in: folder, now: now)
             return sessions
@@ -554,7 +557,8 @@ import SwiftUI
         if runningTasks != running { runningTasks = running }
         change { taskWatch.goOn($0.update(with: report, now: now)) }
         let recent = report.finished.reversed() + finishedTasks.filter { old in !report.finished.contains { $0.id == old.id } }
-        finishedTasks = Array(recent.filter { now.timeIntervalSince($0.date) < 86400 }.prefix(5))
+        let last = Array(recent.filter { now.timeIntervalSince($0.date) < 86400 }.prefix(5))
+        if finishedTasks != last { finishedTasks = last }
 
         for (how, alarm) in preferences.taskNotices(report, shown: shownTasks, now: now) {
             if how == .alarm {
@@ -586,40 +590,56 @@ import SwiftUI
         }
     }
 
+    // MARK: Settings window
+
+    var settingsState: SettingsState {
+        let login = SMAppService.mainApp.status
+        return SettingsState(preferences: preferences, selectedAccount: selectedAccount, withUsage: Set(usage.keys), problems: problems, bridgeStatus: bridgeStatus,
+                             taskStatus: taskStatus, taskProblem: taskProblem, hasSeenCodexTask: hasSeenCodexTask, opensAtLogin: login == .enabled,
+                             loginProblem: loginProblem, dataDirectory: dataDirectory)
+    }
+
+    /// What the user has done in the settings window.
+    func take(_ change: SettingsChange) {
+        let account = preferences.accounts.first { $0.id == change.account }
+        switch change.kind {
+        case .preferences:
+            guard let new = change.preferences else { return }
+            var changed = preferences
+            changed.takeSettings(from: new)
+            preferences = changed
+        case .select: if selectedAccount != change.account { selectedAccount = change.account }
+        case .add: change.provider.map(addAccount)
+        case .remove: account.map(removeAccount)
+        case .setFolder: if let account { setFolder(change.folder, for: account) }
+        case .clearUsage:
+            account.map(clearUsage)
+            refresh()
+        case .connect: if let account { setConnected(change.isOn, account) }
+        case .connectTasks: if let hooks = change.hooks { setTasksConnected(change.isOn, hooks) }
+        case .openAtLogin: openAtLogin(change.isOn)
+        case .requestPermission: notifications.requestPermission()
+        case .previewSound: previewSound()
+        case .refresh:
+            loginProblem = nil
+            refreshBridgeStatus()
+        case .quit: NSApp.terminate(nil)
+        }
+    }
+
+    private func openAtLogin(_ on: Bool) {
+        loginProblem = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            loginProblem = error.localizedDescription
+        }
+        if on && SMAppService.mainApp.status == .requiresApproval {
+            loginProblem = "Allow LimitBell in System Settings > General > Login Items."
+        }
+    }
+
     private func save(_ value: some Encodable, key: String) {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
-    }
-}
-
-/// Plays the alarm sound once, or again and again until stopped.
-final class Ringer {
-    static let sounds: [String] = {
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
-        return files.filter { $0.hasSuffix(".aiff") }.map { String($0.dropLast(5)) }.sorted()
-    }()
-
-    private var sound: NSSound?
-    private var timer: Timer?
-
-    func playOnce(soundName: String) {
-        sound?.stop()
-        sound = NSSound(named: soundName)
-        if sound?.play() != true { NSSound.beep() }
-    }
-
-    func start(soundName: String) {
-        stop()
-        playOnce(soundName: soundName)
-        let timer = Timer(timeInterval: 2.5, repeats: true) { _ in
-            MainActor.assumeIsolated { [weak self] in self?.playOnce(soundName: soundName) }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-    }
-
-    func stop() {
-        timer?.invalidate()
-        timer = nil
-        sound?.stop()
     }
 }

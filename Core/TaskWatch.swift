@@ -242,6 +242,14 @@ struct TaskWatch {
         return report
     }
 
+    /// When something can change without a new file. All rules about time count from an event, so nothing changes between these moments.
+    func nextCheck(_ sessions: [TaskSession], after now: Date) -> Date? {
+        let events = sessions.flatMap { [$0] + $0.agents }.flatMap(\.events.values).map(\.date)
+        let moments = events.flatMap { date in [Self.pause, 6, 20, 600, 3600, 12 * 3600].map { date + $0 } } + parts.values.compactMap { $0.end.map { $0.date + Self.pause } }
+        // Some rules begin just after the moment.
+        return moments.map { $0 + 0.01 }.filter { $0 > now }.min()
+    }
+
     /// These tasks were done, but new work has started before the user has answered their alarm. Old and new work count as one.
     /// So the end rings again, even after a short turn.
     mutating func goOn(_ tasks: [FinishedTask]) {

@@ -1,10 +1,10 @@
-import SwiftUI
+import AppKit
 
 /// A silent message at the top right that goes away by itself, like a banner of macOS. Replaces it when macOS does not permit one.
 /// It never takes the keyboard from the app that the user works in.
 final class BannerWindow {
     static let length: TimeInterval = 6
-    private(set) var panel: NSPanel?
+    private(set) var panel: FloatingPanel?
     private var current: PlannedAlarm?
     /// Another kind of message waits until this one is gone.
     private var next: [PlannedAlarm] = []
@@ -34,27 +34,18 @@ final class BannerWindow {
 
     func close() {
         timer?.invalidate()
+        panel?.host.end()
         panel?.close()
         (timer, panel, current) = (nil, nil, nil)
         if !next.isEmpty { open(next.removeFirst()) }
     }
 
     private func open(_ message: PlannedAlarm) {
-        let host = BannerHost(rootView: BannerView(message: message))
-        host.onClick = { [weak self] in self?.close() }
-        let panel = self.panel ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.contentView = host
-        panel.setContentSize(host.fittingSize)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .statusBar
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        if let area = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: area.maxX - panel.frame.width - 16, y: area.maxY - panel.frame.height - 16))
-        }
+        let panel = self.panel ?? FloatingPanel(width: 340, radius: 18) { row {} }
+        panel.host.content = { Self.content(message) }
+        panel.host.edge = Ink.windowEdge
+        panel.host.onClick = { [weak self] in self?.close() }
+        panel.show()
         (self.panel, current, end) = (panel, message, .now + Self.length)
         stayBelowAlarm()
         panel.orderFrontRegardless()
@@ -76,29 +67,14 @@ final class BannerWindow {
         guard let panel, let alarm = alarmFrame(), alarm.intersects(panel.frame) else { return }
         panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: alarm.minY - panel.frame.height - 10))
     }
-}
 
-private final class BannerHost: NSHostingView<BannerView> {
-    var onClick: () -> Void = {}
-    override func mouseDown(with event: NSEvent) { onClick() }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-private struct BannerView: View {
-    let message: PlannedAlarm
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "bell.fill").font(.title2).foregroundStyle(.orange).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(message.title).font(.headline).lineLimit(2)
-                Text(message.body).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+    private static func content(_ message: PlannedAlarm) -> Element {
+        row(12, Box(horizontal: 14, top: 12, bottom: 12, fills: true)) {
+            symbol("bell.fill", .title2, Ink.orange)
+            column(2, Box(fills: true)) {
+                text(message.title, .headline, lines: 2)
+                text(message.body, .callout, Ink.secondary, lines: 3)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .frame(width: 340)
-        .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.separator) }
     }
 }

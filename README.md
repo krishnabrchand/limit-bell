@@ -746,7 +746,11 @@ LimitBell does not send them to anyone.
 
 ## 12. For developers
 
-This part is for people who want to build or change the app. LimitBell is written in Swift and SwiftUI. It uses no other packages.
+This part is for people who want to build or change the app. LimitBell is written in Swift. It uses no other packages.
+
+LimitBell runs all day, so it must need little memory. The running program uses only AppKit, and it draws its controls itself. SwiftUI and most controls of macOS keep several megabytes until an app ends. Do not import SwiftUI in `LimitBell/` or `Core/`. The Settings window uses SwiftUI, but it is a program of its own inside the app (`LimitBellSettings`). It ends when you close the window, and its memory is free again.
+
+LimitBell also sleeps as much as possible. It wakes up once a minute, at the time of the next alarm, and when a tool writes a file.
 
 ### Build
 
@@ -768,7 +772,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 128 tests in 16 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 133 tests in 17 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -814,16 +818,28 @@ Xcode finds new files in these folders by itself.
 | `TaskHooks.swift` | Adds the hooks for the tasks of Claude Code and Codex and removes them. Contains the scripts for them. Codex asks the user again if a hook changes, so its commands and their order must stay the same |
 | `ToolSettingsFile.swift` | Reads and writes the `settings.json` of Claude Code and the `hooks.json` of Codex, with a backup |
 | `TaskWatch.swift` | Which tasks work, wait or are done, and when to show a banner or ring |
-| **`LimitBell/`** | **The app** |
-| `LimitBellApp.swift` | Start of the app, menu bar text, and debug arguments |
+| `AlarmSounds.swift` | The sounds to choose from |
+| `SettingsLink.swift` | The messages between LimitBell and its Settings window, and what the window can change |
+| `CheckTools.swift` | Debug builds only: tools for the checks and pictures |
+| **`LimitBell/`** | **The app, without SwiftUI** |
+| `LimitBellApp.swift` | Start of the app |
 | `AppStore.swift` | Holds the state, asks the tools, plans and rings the alarms |
-| `PanelView.swift` | The panel |
-| `SettingsView.swift` | The Settings window |
-| `DurationField.swift` | The fields for days, hours and minutes, and the number field that the usage alarms use too |
+| `Clock.swift` | Waits for the next moment at which something can happen, and tells when a file changes |
+| `Ringer.swift` | Plays the sound of an alarm |
+| `MenuBarItem.swift` | The item in the menu bar, and the window of the panel. The window exists only while it is open |
+| `PanelView.swift`, `UsageLevelsEditor.swift` | What the panel shows |
+| `Parts.swift` | Colours, text, rows and columns for the panel and the small windows. They draw themselves again when something changes |
+| `Controls.swift` | Buttons, switches, menus, and fields for numbers, text and dates |
+| `SettingsWindow.swift` | Starts the Settings program and exchanges messages with it |
 | `NotificationScheduler.swift` | Gives planned alarms to macOS |
 | `AlarmWindow.swift` | The window that replaces a notification |
 | `BannerWindow.swift` | The silent banner that replaces a notification without sound |
-| `Snapshots.swift`, `InputCheck.swift`, `UsageAlarmCheck.swift`, `AdjustCheck.swift`, `TaskCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, usage alarms, the **Adjust** button, tasks, and the buttons of ringing alarms |
+| `DebugModes.swift`, `Snapshots.swift`, `InputCheck.swift`, `UsageAlarmCheck.swift`, `AdjustCheck.swift`, `TaskCheck.swift` | Debug builds only: pictures with sample data, and checks of the text and number fields, undo, usage alarms, the **Adjust** button, tasks, and the buttons of ringing alarms |
+| **`Settings/`** | **The Settings window: a program of its own, with SwiftUI. It saves nothing itself** |
+| `SettingsApp.swift` | The window, its pages and its menus |
+| `SettingsStore.swift` | What LimitBell has sent, and what the user has changed |
+| `SettingsView.swift`, `NumberField.swift` | The pages |
+| `SettingsCheck.swift` | Debug builds only: pictures and checks of the pages |
 | **`LimitBellTests/`** | **The tests** |
 
 The status line script stores only the `rate_limits` part of what Claude Code sends to it. Claude Code documents this method on its [status line page](https://code.claude.com/docs/en/statusline). The hooks are documented too, for [Claude Code](https://code.claude.com/docs/en/hooks) and for [Codex](https://learn.chatgpt.com/docs/hooks).
@@ -864,6 +880,8 @@ Look at each picture before you share it. `settings-claude.png` and `usage-setti
 | `alarm-window.png` | `alarm-window-short.png` |
 | `settings-accounts.png` | `settings-codex.png` |
 | `settings-general.png` | `settings-general.png` |
+
+`docs/icon-1024.png` is the icon in full size. The app contains only the sizes up to 512 pixels, so that it stays small.
 
 ### Signing
 

@@ -1,5 +1,5 @@
 #if DEBUG
-import SwiftUI
+import AppKit
 import Vision
 
 /// Draws the usage alarms, and checks them in a whole app: from a report to the window, the panel and the saved data.
@@ -30,7 +30,7 @@ extension Snapshots {
         }
         func levels() -> [Int] { store.preferences.accounts[0][levels: .fiveHour].percentages }
         func set(_ levels: [Int], _ kind: LimitKind = .fiveHour) { store.preferences.accounts[0][levels: kind] = UsageLevels(levels) }
-        func picture(_ name: String) { capture(PanelView().environment(store), folder.appending(path: "\(name).png")) }
+        func picture(_ name: String) { capture(PanelView(store), folder.appending(path: "\(name).png")) }
         var steps: [String] = []
         func expect(_ name: String, _ isRight: Bool, _ detail: String = "") { steps.append("\(name) " + (isRight ? "ok" : "WRONG \(detail)")) }
         func rings(_ store: AppStore, _ titles: String...) -> Bool {
@@ -42,7 +42,7 @@ extension Snapshots {
 
         read(store, 30.4)
         picture("usage-alarms-none")
-        let typing = InputCheck.typeUsageAlarms(in: PanelView().environment(store), levels: levels) { store.ringing.map(\.title) }
+        let typing = InputCheck.typeUsageAlarms(in: PanelView(store), levels: levels) { store.ringing.map(\.title) }
         set([40])
         picture("usage-alarms-one")
         set([35, 40, 60, 75, 100])
@@ -51,10 +51,10 @@ extension Snapshots {
         expect("several levels ring once", rings(store, "Side project: 5-hour limit at 65%"), "\(store.ringing.map(\.title))")
         expect("text", store.ringing.first?.body.hasSuffix(", in 2h 10m.") == true, store.ringing.first?.body ?? "nil")
         picture("usage-alarms-ringing")
-        if let window = store.alarmWindow.contentView { save(window, folder.appending(path: "usage-alarm-window.png")) }
+        if let window = store.alarmWindow.contentView { CheckTools.save(window, folder.appending(path: "usage-alarm-window.png")) }
         expect("the percentage is in view", shows("at 65%", in: "usage-alarms-ringing") && shows("at 65%", in: "usage-alarm-window"))
 
-        let field = InputCheck.pressReturnInField(PanelView().environment(store))
+        let field = InputCheck.pressReturnInField(PanelView(store))
         expect("Return in a number field does not stop it", field && rings(store, "Side project: 5-hour limit at 65%"))
 
         let second = start()
@@ -129,18 +129,18 @@ extension Snapshots {
             read(store, 80)
             read(store, 100)
             let panel = "usage-alarms-name-\(file)", window = "usage-alarm-window-\(file)"
-            capture(PanelView().environment(store), folder.appending(path: "\(panel).png"))
-            if let content = store.alarmWindow.contentView { save(content, folder.appending(path: "\(window).png")) }
+            capture(PanelView(store), folder.appending(path: "\(panel).png"))
+            if let content = store.alarmWindow.contentView { CheckTools.save(content, folder.appending(path: "\(window).png")) }
             store.preferences.snoozeMinutes = 10
             store.ringing.forEach(store.snooze)
-            capture(PanelView().environment(store), folder.appending(path: "\(panel)-snoozed.png"))
+            capture(PanelView(store), folder.appending(path: "\(panel)-snoozed.png"))
             for (place, picture) in [("panel", panel), ("window", window), ("snoozed row", "\(panel)-snoozed")] {
                 expect("\(file) name, percentage in the \(place)", shows("at 100%", in: picture))
             }
         }
         store.selectedAccount = nil
         let settings = fresh()
-        capture(AccountsView().environment(settings).frame(width: 660, height: 500), folder.appending(path: "usage-settings.png"))
+        self.settings(settings, "accounts", folder.appending(path: "usage-settings.png"))
         expect("Settings tells how often", shows("once a minute", in: "usage-settings"))
 
         // With notifications, there is one for each new level, and the window stays closed.
@@ -176,29 +176,29 @@ extension InputCheck {
     }
 
     /// Puts the cursor into the first number field of the panel, and presses Return.
-    static func pressReturnInField(_ panel: some View) -> Bool {
+    static func pressReturnInField(_ panel: PanelView) -> Bool {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
         RunLoop.main.run(until: .now + 0.7)
-        guard let field = all(NSTextField.self, in: host).first(where: \.isEditable) else { return false }
+        guard let field = all(NumberField.self, in: host).first else { return false }
         window.makeFirstResponder(field); wait()
-        let isInField = field.currentEditor() != nil
+        let isInField = field.isFocused
         press("\r", 36, in: window); wait()
-        return isInField && field.currentEditor() == nil
+        return isInField && !field.isFocused
     }
 
     /// Adds, types, steps and removes usage alarms in the panel. The usage is 30%.
-    static func typeUsageAlarms(in panel: some View, levels: () -> [Int], ringing: () -> [String]) -> String {
+    static func typeUsageAlarms(in panel: PanelView, levels: () -> [Int], ringing: () -> [String]) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
         /// In the order of reading.
         func views<T: NSView>(_ type: T.Type) -> [T] {
-            all(type, in: host).filter { ($0 as? NSTextField)?.isEditable ?? true }.sorted { a, b in
+            all(type, in: host).sorted { a, b in
                 let (a, b) = (a.convert(a.bounds, to: nil), b.convert(b.bounds, to: nil))
                 return abs(a.midY - b.midY) > 4 ? a.midY > b.midY : a.minX < b.minX
             }
         }
-        func update() { wait(); window.setContentSize(host.fittingSize); wait() }
+        func update() { wait() }
         func key(_ characters: String, _ code: UInt16) { press(characters, code, in: window); wait() }
         func type(_ text: String) { for c in text { key(String(c), 0) } }
         func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
@@ -208,15 +208,16 @@ extension InputCheck {
             update()
         }
         /// The link buttons of the card: Add for each limit, and no Adjust, because there are real numbers.
-        func add() { click(views(NSView.self).filter { "\(Swift.type(of: $0))" == "SwiftUIAppKitButton" }[0]) }
-        func fields() -> [String] { views(NSTextField.self).map(\.stringValue) }
-        /// A click selects the number, so that typing replaces it. The app does this only in the real key window, which is not this one.
+        func add() { click(views(Press.self).filter { $0.look.title == "Add" }[0]) }
+        func fields() -> [String] { views(NumberField.self).map(\.text) }
+        /// A click selects the number, so that typing replaces it. A second click would only move the cursor.
         func enter(_ i: Int) {
-            click(views(NSTextField.self)[i])
-            (window.firstResponder as? NSText)?.selectAll(nil)
+            let field = views(NumberField.self)[i], hadCursor = field.isFocused
+            click(field)
+            if hadCursor { field.selectAll(nil) }
         }
         func remove(_ i: Int) {
-            let box = frame(views(NSStepper.self)[i])
+            let box = frame(views(Stepper.self)[i])
             Self.click(NSPoint(x: box.maxX + 24, y: box.midY), in: window)
             update()
         }
@@ -239,20 +240,20 @@ extension InputCheck {
         enter(0); type("60\r"); expect("no doubles", [45, 50, 60])
         enter(0); key("\u{7F}", 51); key("\r", 36); expect("an empty field gives the old number", [45, 50, 60])
         enter(2); type("150"); key("\u{3}", 76); expect("at most 100", [45, 50, 100])
-        for _ in 0..<2 { click(views(NSStepper.self)[1], up: true) }; expect("buttons up", [45, 52, 100])
-        click(views(NSStepper.self)[2], up: true); expect("stays at 100", [45, 52, 100])
-        click(views(NSStepper.self)[1], up: false); expect("button down", [45, 51, 100])
+        for _ in 0..<2 { click(views(Stepper.self)[1], up: true) }; expect("buttons up", [45, 52, 100])
+        click(views(Stepper.self)[2], up: true); expect("stays at 100", [45, 52, 100])
+        click(views(Stepper.self)[1], up: false); expect("button down", [45, 51, 100])
         enter(0); for _ in 0..<7 { key("\u{F700}", 126) }; expect("arrow keys up, not past the next one", [50, 51, 100])
         for _ in 0..<3 { key("\u{F701}", 125) }; expect("arrow keys down", [47, 51, 100])
         enter(0); type("30"); key("\u{F700}", 126); expect("arrow up right after typing", [31, 51, 100])
         enter(1); type("61"); key("\u{F701}", 125); expect("arrow down right after typing", [31, 60, 100])
-        enter(1); type("47"); click(views(NSStepper.self)[1], up: true); expect("button right after typing", [31, 48, 100])
+        enter(1); type("47"); click(views(Stepper.self)[1], up: true); expect("button right after typing", [31, 48, 100])
         // The order changes at the same time.
         enter(0); type("70"); key("\u{F700}", 126); expect("arrow up, to another place", [48, 71, 100])
         key("\u{F700}", 126); expect("the cursor goes with it", [48, 72, 100])
         enter(0); type("20"); remove(1); expect("Remove, while another number is typed", [20, 100])
         key("\u{7F}", 51); expect("the cursor is still there", [20, 100], shown: ["2", "100"])
-        window.resignKey(); wait(); expect("closing the panel finishes the number", [2, 100])
+        window.makeFirstResponder(nil); wait(); expect("closing the panel finishes the number", [2, 100])
         remove(0); remove(0); expect("Remove all", [])
         return "typing usage alarms: " + steps.joined(separator: ", ")
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Adds LimitBell's own entries to the hooks of Claude Code or Codex, and removes them again. All other settings and hooks stay.
 /// The tool then runs a small script when a task starts, stops or waits. The script leaves a few words in a file for LimitBell.
-struct TaskHooks: Hashable {
+struct TaskHooks: Hashable, Codable {
     let file: ToolSettingsFile
     /// The same for all login folders of a tool.
     let folder: URL

@@ -1,5 +1,5 @@
 #if DEBUG
-import SwiftUI
+import AppKit
 
 /// Draws cards with and without "Adjust", and checks in a whole app which reset time counts: the reported one, or the one set by hand.
 /// Like the other pictures, with sample data and with its own preferences and folders.
@@ -22,7 +22,7 @@ extension Snapshots {
         /// The user sees the card, so this reads the words in the finished picture.
         func expect(_ step: String, _ store: AppStore, _ picture: String, adjust: Int, _ words: String..., not hidden: String = "Set the reset") {
             let file = folder.appending(path: "\(picture).png")
-            capture(PanelView().environment(store), file)
+            capture(PanelView(store), file)
             let text = InputCheck.readText(in: file)
             expect(step, text.components(separatedBy: "Adjust").count - 1 == adjust && words.allSatisfy(text.contains) && !text.contains(hidden), "(\(text))")
         }
@@ -64,7 +64,7 @@ extension Snapshots {
 
         // The box is open at the moment when the first numbers arrive.
         let box = folder.appending(path: "adjust-box.png")
-        let (isOpen, closes) = InputCheck.adjust(PanelView().environment(saved).background(Color(nsColor: .windowBackgroundColor)), box) { saved.setSampleUsage(numbers(), id) }
+        let (isOpen, closes) = InputCheck.adjust(PanelView(saved), box) { saved.setSampleUsage(numbers(), id) }
         expect("the box is there without numbers", isOpen)
         expect("it goes when numbers arrive", closes)
 
@@ -100,18 +100,16 @@ extension Snapshots {
 
 extension InputCheck {
     /// Opens the first box of "Adjust", and saves a picture. Tells if the box was there, and if it is gone after `numbersArrive`.
-    static func adjust(_ panel: some View, _ picture: URL, numbersArrive: () -> Void) -> (isOpen: Bool, closes: Bool) {
+    static func adjust(_ panel: PanelView, _ picture: URL, numbersArrive: () -> Void) -> (isOpen: Bool, closes: Bool) {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
         func text(_ file: URL) -> String {
             RunLoop.main.run(until: .now + 0.4)
-            window.setContentSize(host.fittingSize)
-            RunLoop.main.run(until: .now + 0.4)
-            Snapshots.save(host, file)
+            CheckTools.save(host, file)
             return readText(in: file)
         }
         _ = text(picture)
-        let links = all(NSView.self, in: host).filter { "\(type(of: $0))" == "SwiftUIAppKitButton" }.map { $0.convert($0.bounds, to: nil) }
+        let links = all(Press.self, in: host).filter { $0.look.title == "Adjust" }.map { $0.convert($0.bounds, to: nil) }
         guard let first = links.max(by: { $0.midY < $1.midY }) else { return (false, false) }
         click(NSPoint(x: first.midX, y: first.midY), in: window)
         let isOpen = text(picture).contains("Set the reset time myself")

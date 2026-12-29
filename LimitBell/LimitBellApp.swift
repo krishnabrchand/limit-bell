@@ -1,92 +1,31 @@
-import SwiftUI
+import AppKit
 
-@main struct LimitBellApp: App {
-    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-
-    var body: some Scene {
-        MenuBarExtra {
-            PanelView().environment(delegate.store)
-        } label: {
-            MenuBarLabel(store: delegate.store)
-        }
-        .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView().environment(delegate.store)
-        }
+/// LimitBell runs all day, so it uses only AppKit, which needs much less memory than SwiftUI. Only the settings window uses SwiftUI.
+/// It is a program of its own, `LimitBellSettings`, and runs only while that window is open.
+@main final class LimitBellApp: NSObject, NSApplicationDelegate {
+    static func main() {
+        let app = NSApplication.shared, delegate = LimitBellApp()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
-}
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     let store = UserDefaults.standard.string(forKey: "snapshots") == nil ? AppStore() : Snapshots.emptyStore()
     #else
     let store = AppStore()
     #endif
+    private(set) lazy var settings = SettingsWindow(store)
+    private(set) var menuBarItem: MenuBarItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
-            NotificationCenter.default.addObserver(self, selector: #selector(textUndone), name: name, object: nil)
-        }
         #if DEBUG
-        if let folder = UserDefaults.standard.string(forKey: "snapshots") {
-            Snapshots.write(to: URL(filePath: folder))
-            exit(0)
-        }
-        if let file = UserDefaults.standard.string(forKey: "toolCheck") {
-            Task {
-                func describe(_ name: String, _ read: () async throws -> UsageSnapshot?) async -> String {
-                    do {
-                        guard let usage = try await read() else { return "\(name): tool not found" }
-                        return "\(name) \(usage.plan ?? "?"): " + LimitKind.allCases.map { kind in
-                            "\(kind.shortTitle) \(usage[kind].map { "\($0.usedPercentage)% resets \($0.resetsAt?.formatted() ?? "not started")" } ?? "none")"
-                        }.joined(separator: ", ")
-                    } catch { return "\(name): \(error.localizedDescription)" }
-                }
-                async let claude = describe("Claude") {
-                    guard let tool = ClaudeReader.findTool() else { return nil }
-                    return try await ClaudeReader.read(tool: tool, configDirectory: nil, workDirectory: .temporaryDirectory.appending(path: "limitbell-work"))
-                }
-                async let codex = describe("Codex") {
-                    guard let tool = CodexReader.findTool() else { return nil }
-                    return try await CodexReader.read(tool: tool, home: Account(provider: .codex).folderURL!)
-                }
-                let text = await claude + "\n" + codex
-                try? Data((text + "\n").utf8).write(to: URL(filePath: file))
-                exit(0)
-            }
-            return
-        }
-        if let file = UserDefaults.standard.string(forKey: "notificationCheck") {
-            store.notifications.activate()
-            store.notifications.requestPermission()
-            RunLoop.main.run(until: .now + 12)
-            let n = store.notifications
-            try? Data("authorized: \(n.isAuthorized), denied: \(n.isDenied), error: \(n.requestError ?? "none")\n".utf8).write(to: URL(filePath: file))
-            exit(0)
-        }
+        if DebugModes.run(store) { return }
         #endif
         store.notifications.activate()
         store.start()
+        menuBarItem = MenuBarItem(store) { [settings] in settings.open() }
     }
 
-    /// Undo and redo change the text in a field without telling SwiftUI, and the other text would stay saved.
-    @objc private func textUndone(_ notification: Notification) {
-        NSApp.windows.compactMap { $0.firstResponder as? NSTextView }
-            .first { $0.undoManager === notification.object as? UndoManager }?.didChangeText()
-    }
-}
-
-private struct MenuBarLabel: View {
-    let store: AppStore
-
-    var body: some View {
-        if let title = store.ringingTitle {
-            Image(systemName: "bell.and.waves.left.and.right.fill")
-            Text(title)
-        } else {
-            Image(systemName: "bell.badge").accessibilityLabel("LimitBell")
-            if let text = store.menuBarText { Text(text).monospacedDigit() }
-        }
-    }
+    /// The user has opened LimitBell again in the Finder.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { false }
 }

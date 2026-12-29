@@ -1,23 +1,18 @@
-import ServiceManagement
 import SwiftUI
 
-struct SettingsView: View {
-    @Environment(AppStore.self) private var store
-    @State private var tab = "accounts"
-
-    var body: some View {
-        TabView(selection: $tab) {
-            AccountsView().tabItem { Label("Accounts", systemImage: "person.2") }.tag("accounts")
-            TasksView().tabItem { Label("Tasks", systemImage: "checklist") }.tag("tasks")
-            GeneralView().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+extension Provider {
+    var color: Color {
+        switch self {
+        case .chatGPT: .green
+        case .codex: .indigo
+        case .claude: .orange
+        case .gemini: .blue
         }
-        .frame(width: 660, height: 500)
-        .onChange(of: store.selectedAccount) { tab = "accounts" }
     }
 }
 
 struct AccountsView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(SettingsStore.self) private var store
     @State private var removing: Account?
 
     var body: some View {
@@ -53,14 +48,14 @@ struct AccountsView: View {
             .frame(width: 190)
             Divider()
             if let account = selected {
-                AccountDetail(account: store.binding(for: account)) { removing = account }
+                AccountDetail(account: binding(account)) { removing = account }
                     .id(account.id)
             } else {
                 ContentUnavailableView("No account selected", systemImage: "person.crop.circle")
             }
         }
         .onAppear {
-            store.refreshBridgeStatus()
+            store.refresh()
             if selected == nil { store.selectedAccount = store.preferences.accounts.first?.id }
         }
         .confirmationDialog("Remove \(removing?.title ?? "account")?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }, presenting: removing) { account in
@@ -70,11 +65,16 @@ struct AccountsView: View {
         }
     }
 
+    /// Stays valid for a view that is still on screen when its account is deleted.
+    private func binding(_ account: Account) -> Binding<Account> {
+        Binding { store.preferences.accounts.first { $0.id == account.id } ?? account } set: { new in store.change(account) { $0 = new } }
+    }
+
     private var selected: Account? { store.preferences.accounts.first { $0.id == store.selectedAccount } }
 }
 
 struct AccountDetail: View {
-    @Environment(AppStore.self) private var store
+    @Environment(SettingsStore.self) private var store
     @Binding var account: Account
     let onRemove: () -> Void
 
@@ -133,11 +133,8 @@ struct AccountDetail: View {
         }
         if account.provider == .claude { claudeConnection }
         if let problem = store.problems[account.id] { Text(problem).font(.callout).foregroundStyle(.red) }
-        Button("Clear saved usage") {
-            store.clearUsage(account)
-            store.refresh()
-        }
-        .disabled(store.usage[account.id] == nil)
+        Button("Clear saved usage") { store.clearUsage(account) }
+        .disabled(!store.hasUsage(account))
         .help("Use this after you sign in with another login in the same folder.")
     }
 
@@ -204,7 +201,7 @@ extension ToolSettingsFile.Connection {
 }
 
 struct TasksView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
         @Bindable var store = store
@@ -238,21 +235,21 @@ struct TasksView: View {
                 Text("**Banner:** a silent message that goes away by itself. **Alarm:** a sound and a window with Stop and Snooze.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(store.connectedTools.isEmpty)
+            .disabled(!store.hasConnectedTasks)
         }
         .formStyle(.grouped)
-        .onAppear { store.refreshBridgeStatus() }
+        .onAppear { store.refresh() }
     }
 
     private func choice(_ title: String, _ notice: Binding<TaskNotice>) -> some View {
         Picker(title, selection: notice) { ForEach(TaskNotice.allCases) { Text($0.title).tag($0) } }
             .pickerStyle(.segmented)
-            .onChange(of: notice.wrappedValue) { _, new in if new != .off { store.notifications.requestPermission() } }
+            .onChange(of: notice.wrappedValue) { _, new in if new != .off { store.requestPermission() } }
     }
 
     @ViewBuilder private func connection(_ hooks: TaskHooks) -> some View {
         let status = store.taskStatus[hooks] ?? .notConnected
-        let isWaiting = status == .connected && hooks.tool == .codex && !store.hasSeenCodexTask
+        let isWaiting = status == .connected && hooks.tool == .codex && !store.state.hasSeenCodexTask
         LabeledContent {
             HStack {
                 Text(isWaiting ? "Waiting for the first task" : status.title(hooks.tool))
@@ -272,7 +269,7 @@ struct TasksView: View {
         } else if status == .notConnected && hooks.tool == .codex {
             Text("After **Connect**, you also have to allow the hooks in Codex.").font(.callout).foregroundStyle(.secondary)
         }
-        if let problem = store.taskProblem, problem.hooks == hooks { Text(problem.text).font(.callout).foregroundStyle(.red) }
+        if let problem = store.state.taskProblem, problem.hooks == hooks { Text(problem.text).font(.callout).foregroundStyle(.red) }
         if status == .connected && hooks.file.hooksDisabled {
             Text("“disableAllHooks” is on in this file. So Claude Code does not tell LimitBell anything.").font(.callout).foregroundStyle(.orange)
         }
@@ -280,9 +277,7 @@ struct TasksView: View {
 }
 
 struct GeneralView: View {
-    @Environment(AppStore.self) private var store
-    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginError: String?
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
         @Bindable var store = store
@@ -292,12 +287,12 @@ struct GeneralView: View {
                 Picker("Show", selection: $store.preferences.menuBarStyle) {
                     ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
                 }
-                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: setLogin))
-                if let loginError { Text(loginError).foregroundStyle(.red) }
+                Toggle("Open at login", isOn: Binding { store.state.opensAtLogin } set: { store.openAtLogin($0) })
+                if let problem = store.state.loginProblem { Text(problem).foregroundStyle(.red) }
             }
             Section("Alarms") {
                 Picker("Sound", selection: $store.preferences.soundName) {
-                    ForEach(Ringer.sounds, id: \.self) { Text($0).tag($0) }
+                    ForEach(AlarmSounds.all, id: \.self) { Text($0).tag($0) }
                 }
                 .onChange(of: store.preferences.soundName) { store.previewSound() }
                 Toggle(isOn: $store.preferences.ringUntilStopped) {
@@ -318,19 +313,6 @@ struct GeneralView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { opensAtLogin = SMAppService.mainApp.status == .enabled }
-    }
-
-    private func setLogin(_ on: Bool) {
-        loginError = nil
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            loginError = error.localizedDescription
-        }
-        opensAtLogin = SMAppService.mainApp.status == .enabled
-        if on && SMAppService.mainApp.status == .requiresApproval {
-            loginError = "Allow LimitBell in System Settings > General > Login Items."
-        }
+        .onAppear { store.refresh() }
     }
 }

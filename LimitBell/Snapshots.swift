@@ -1,5 +1,5 @@
 #if DEBUG
-import SwiftUI
+import AppKit
 
 /// Draws the views with sample data into PNG files: `LimitBell -snapshots <folder>`.
 /// Uses its own preferences and folders, never the real ones.
@@ -24,7 +24,7 @@ enum Snapshots {
         store.notifications.isSchedulingEnabled = false
         store.areToolsEnabled = false
         store.refreshBridgeStatus()
-        capture(PanelView().environment(store), folder.appending(path: "panel-empty.png"))
+        capture(PanelView(store), folder.appending(path: "panel-empty.png"))
 
         let short = "Send it to the team before lunch."
         let long = "Check the numbers for this week first. Then write a short summary, add the two charts, and send everything to the team before lunch. Ask for comments until Monday, and put the final version in the shared folder. The template is in the same folder as last time, and the old reports are one level above it. Do not forget the list of open questions."
@@ -41,46 +41,44 @@ enum Snapshots {
             CustomAlarm(label: "", date: Date(timeIntervalSinceNow: 90000), repeats: .weekly),
         ]
         store.preferences.accounts[0].weeklyAlarm = ResetAlarm(isEnabled: true, minutesBefore: 1440 + 150)
-        capture(PanelView().environment(store), folder.appending(path: "panel-one.png"))
+        capture(PanelView(store), folder.appending(path: "panel-one.png"))
         var sample = store.preferences.accounts[0]
         (sample.manual.weeklyEnabled, sample.manual.fiveHourEnabled) = (true, true)
         sample.manual.fiveHourReset = Date(timeIntervalSinceNow: 8100)
-        let editors = VStack { ForEach(LimitKind.allCases) { ManualEditor(account: .constant(sample), kind: $0, reported: nil) } }
-        capture(editors.frame(width: 290).padding(), folder.appending(path: "editors.png"))
+        let editors = PanelView(store)
+        capture(322, folder.appending(path: "editors.png")) {
+            column(8, Box(padding: 16, fills: true)) { for kind in LimitKind.allCases { editors.manualEditor(sample, kind, kind == .fiveHour ? 134 : 7 * 1440) { _ in } } }
+        }
 
         // The form of an own alarm, and the window that opens when it rings.
         let alarm = store.preferences.customAlarms[0]
-        func panel(editing alarm: UUID) -> PanelView {
-            var panel = PanelView()
-            panel.editedAlarm = alarm
-            return panel
-        }
+        func window(_ alarm: PlannedAlarm) -> Element { AlarmWindow.content(alarm, waiting: 0, snoozeMinutes: 10) {} onSnooze: {} }
         let lines = "Buy milk\nBuy bread\nCall the office\nBook the room\nSend the report"
         for (name, note) in [("empty", nil), ("short", short), ("lines", lines), ("long", long)] as [(String, String?)] {
             store.preferences.customAlarms[0].note = note
-            capture(panel(editing: alarm.id).environment(store), folder.appending(path: "alarm-form-\(name).png"))
+            capture(PanelView(store, editing: alarm.id), folder.appending(path: "alarm-form-\(name).png"))
             let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
-            capture(AlarmWindowView(alarm: ringing, waiting: 0, snoozeMinutes: 10) {} onSnooze: {}, folder.appending(path: "alarm-window-\(name).png"), background: .clear)
+            capture(380, folder.appending(path: "alarm-window-\(name).png"), radius: 14) { window(ringing) }
         }
-        capture(PanelView().environment(store), folder.appending(path: "alarm-list-long.png"))
+        capture(PanelView(store), folder.appending(path: "alarm-list-long.png"))
         store.preferences.customAlarms[0].note = lines
-        capture(PanelView().environment(store), folder.appending(path: "alarm-list-lines.png"))
+        capture(PanelView(store), folder.appending(path: "alarm-list-lines.png"))
         store.preferences.customAlarms[0].note = long
         let ringing = AlarmPlanner.plan(accounts: [], reset: { _, _ in nil }, custom: [store.preferences.customAlarms[0]], now: .now, calendar: .current)[0]
-        let longText = InputCheck.measureLongText(in: AlarmWindowView(alarm: ringing, waiting: 0, snoozeMinutes: 10) {} onSnooze: {})
+        let longText = InputCheck.measureLongText { window(ringing) }
         // Without accounts, the panel is far below its greatest height, so a jump would show.
         let accounts = store.preferences.accounts
         store.preferences.accounts = []
         store.preferences.customAlarms[0].note = nil
-        let typingDescription = InputCheck.typeDescription(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
+        let typingDescription = InputCheck.typeDescription(in: PanelView(store, editing: alarm.id)) { store.preferences.customAlarms[0].note }
         store.preferences.customAlarms[0].note = nil
-        let undo = InputCheck.undo(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0] }
+        let undo = InputCheck.undo(in: PanelView(store, editing: alarm.id)) { store.preferences.customAlarms[0] }
         store.preferences.customAlarms[0].note = nil
-        let returnKey = InputCheck.pressReturn(in: panel(editing: alarm.id).environment(store)) { store.preferences.customAlarms[0].note }
+        let returnKey = InputCheck.pressReturn(in: PanelView(store, editing: alarm.id)) { store.preferences.customAlarms[0].note }
         store.preferences.customAlarms[0] = alarm
         store.preferences.accounts = accounts
         store.preferences.customAlarms[0].note = nil
-        let lowerEdge = InputCheck.typeAtLowerEdge(in: PanelView(editedAlarm: alarm.id, screenHeight: 420).environment(store))
+        let lowerEdge = InputCheck.typeAtLowerEdge(in: PanelView(store, editing: alarm.id, screenHeight: 420))
         store.preferences.customAlarms[0] = alarm
 
         store.preferences.accounts[0].name = "Work"
@@ -99,20 +97,22 @@ enum Snapshots {
         store.setSampleUsage(report, chatGPT.id)
         // Short enough to show without scrolling.
         let secondAlarm = store.preferences.customAlarms.removeLast()
-        capture(PanelView().environment(store), folder.appending(path: "panel-several.png"))
+        capture(PanelView(store), folder.appending(path: "panel-several.png"))
         store.preferences.customAlarms.append(secondAlarm)
         store.preferences.accounts += [Account(provider: .claude, name: "Account 2", folder: claude.path),
                                        Account(provider: .claude, name: "Free", limits: .noLimits)]
         store.refreshBridgeStatus()
-        capture(PanelView().environment(store), folder.appending(path: "panel.png"))
+        capture(PanelView(store), folder.appending(path: "panel.png"))
         for (i, name) in [(4, "claude"), (1, "codex"), (3, "gemini")] {
             store.selectedAccount = store.preferences.accounts[i].id
-            capture(AccountsView().environment(store).frame(width: 660, height: 500), folder.appending(path: "settings-\(name).png"))
+            settings(store, "accounts", folder.appending(path: "settings-\(name).png"))
         }
-        capture(GeneralView().environment(store).frame(width: 660, height: 500), folder.appending(path: "settings-general.png"))
+        settings(store, "general", folder.appending(path: "settings-general.png"))
 
         let typing = InputCheck.run()
-        let snoozeLength = InputCheck.typeSnoozeLength(in: GeneralView().environment(store).frame(width: 660, height: 500)) { store.preferences.snoozeMinutes }
+        let file = root.appending(path: "typing.txt")
+        settings(store, "typing", file)
+        let snoozeLength = ((try? String(contentsOf: file, encoding: .utf8)) ?? "snooze length: WRONG, no answer") + ", LimitBell has saved it \(store.preferences.snoozeMinutes == 2 ? "ok" : "WRONG")"
         store.preferences.snoozeMinutes = 10
 
         // Removing an account disconnects it and forgets its numbers.
@@ -131,9 +131,9 @@ enum Snapshots {
         RunLoop.main.run(until: .now + 1.2)
         store.refresh()
         let rang = store.ringing.map(\.title) == ["Test alarm"]
-        capture(PanelView().environment(store), folder.appending(path: "panel-ringing.png"))
+        capture(PanelView(store), folder.appending(path: "panel-ringing.png"))
         let window = store.alarmWindow.contentView
-        if let window { save(window, folder.appending(path: "alarm-window.png")) }
+        if let window { CheckTools.save(window, folder.appending(path: "alarm-window.png")) }
         store.ringing.forEach(store.stop)
         let stopWorks = store.ringing.isEmpty && store.alarmWindow.contentView == nil
         let switchedOff = !store.preferences.customAlarms[0].isEnabled
@@ -182,8 +182,8 @@ enum Snapshots {
         let third = restart()
         let answeredStaysAnswered = third.ringing.map(\.title) == ["Second alarm", "Third alarm", "Fourth alarm"]
         for other in [second, third] { other.ringing.forEach(other.stop) }
-        capture(PanelView().environment(store), folder.appending(path: "panel-ringing-several.png"))
-        if let window = store.alarmWindow.contentView { save(window, folder.appending(path: "alarm-window-several.png")) }
+        capture(PanelView(store), folder.appending(path: "panel-ringing-several.png"))
+        if let window = store.alarmWindow.contentView { CheckTools.save(window, folder.appending(path: "alarm-window-several.png")) }
         // A double-click on Stop: the second click comes when the next alarm is already in the window.
         func click(snooze: Bool) { if let content = store.alarmWindow.contentView { InputCheck.clickRight(in: content, lower: snooze) } }
         click(snooze: false)
@@ -208,14 +208,14 @@ enum Snapshots {
         store.preferences.customAlarms = [CustomAlarm(label: String(repeating: "A very long name for an alarm ", count: 9), date: Date(timeIntervalSinceNow: 1))]
         RunLoop.main.run(until: .now + 1.2)
         store.refresh()
-        capture(PanelView().environment(store), folder.appending(path: "panel-ringing-long.png"))
+        capture(PanelView(store), folder.appending(path: "panel-ringing-long.png"))
         store.ringing.forEach(store.stop)
 
         // In the panel, a double-click or a held key must answer one alarm only.
         store.preferences.customAlarms = (1...6).map { CustomAlarm(label: "Alarm \($0)", date: Date(timeIntervalSinceNow: 1)) }
         RunLoop.main.run(until: .now + 1.2)
         store.refresh()
-        let answers = InputCheck.answerInPanel(PanelView().environment(store)) { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
+        let answers = InputCheck.answerInPanel(PanelView(store)) { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
         store.ringing.forEach(store.stop)
         store.snoozed.forEach(store.cancelSnooze)
 
@@ -251,7 +251,7 @@ enum Snapshots {
         store.ringing.forEach(store.snooze)
         ring("First")
         var next = ["Second", "Third", "Fourth"]
-        let behind = InputCheck.answerWhileAnotherRings(PanelView().environment(store)) { ring(next.removeFirst()) } alarms: { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
+        let behind = InputCheck.answerWhileAnotherRings(PanelView(store)) { ring(next.removeFirst()) } alarms: { (store.ringing.map(\.title), store.snoozed.map(\.title)) }
         store.ringing.forEach(store.stop)
         store.snoozed.forEach(store.cancelSnooze)
 
@@ -261,11 +261,11 @@ enum Snapshots {
         store.preferences.customAlarms = (1...5).map { CustomAlarm(label: "\($0). " + String(repeating: "A very long name for an alarm ", count: 9), date: Date(timeIntervalSinceNow: 1)) }
         RunLoop.main.run(until: .now + 1.2)
         store.refresh()
-        let small = capture(PanelView(screenHeight: 640).environment(store), folder.appending(path: "panel-small-screen.png"))
-        let large = capture(PanelView(screenHeight: 1400).environment(store), folder.appending(path: "panel-ringing-many.png"))
+        let small = capture(PanelView(store, screenHeight: 640), folder.appending(path: "panel-small-screen.png"))
+        let large = capture(PanelView(store, screenHeight: 1400), folder.appending(path: "panel-ringing-many.png"))
         store.ringing.forEach(store.stop)
         // The ringing alarms take no space from the rest if the screen is large enough.
-        let quiet = capture(PanelView(screenHeight: 1400).environment(store), folder.appending(path: "panel-large-screen.png"))
+        let quiet = capture(PanelView(store, screenHeight: 1400), folder.appending(path: "panel-large-screen.png"))
         let heights = "panel height: \(Int(small.height)) on a screen of 640 \(small.height <= 640 && small.scroll >= 120 ? "ok" : "WRONG"), "
             + "\(Int(large.height)) on a large screen, of which \(Int(large.scroll)) scroll \(large.scroll == 620 && quiet.scroll == 620 && large.height <= 1400 ? "ok" : "WRONG"), "
             + "the ringing alarms are equally high on both \(abs(large.height - large.scroll - small.height + small.scroll) < 4 ? "ok" : "WRONG")"
@@ -280,7 +280,7 @@ enum Snapshots {
         let afterLongTime = restart()
         let missesOld = afterLongTime.ringing.map(\.title) == ["Recent alarm"] && afterLongTime.missed.map(\.title) == ["Old snooze", "Old alarm"] && afterLongTime.snoozed.isEmpty
         afterLongTime.ringing.forEach(afterLongTime.stop)
-        capture(PanelView().environment(afterLongTime), folder.appending(path: "panel-missed.png"))
+        capture(PanelView(afterLongTime), folder.appending(path: "panel-missed.png"))
         let missedAgain = restart()
         let staysMissed = missedAgain.ringing.isEmpty && missedAgain.missed == afterLongTime.missed && missedAgain.missed.count == 2
         missedAgain.missed.forEach(missedAgain.dismissMissed)
@@ -304,7 +304,7 @@ enum Snapshots {
         click(snooze: true)
         var planned = store.snoozed.first
         let snoozes = rangFirst && isQuiet() && store.snoozed.count == 1 && planned.map { abs($0.fireDate.timeIntervalSinceNow - 600) < 5 } == true
-        capture(PanelView().environment(store), folder.appending(path: "panel-snoozed.png"))
+        capture(PanelView(store), folder.appending(path: "panel-snoozed.png"))
         planned?.fireDate = Date(timeIntervalSinceNow: 1.5)
         defaults.set(try? JSONEncoder().encode([planned].compactMap { $0 }), forKey: "snoozedAlarms")
         let restartedStore = restart()
@@ -336,7 +336,7 @@ enum Snapshots {
         let restarted = startWithUnreadable(kept)
         let copies = (try? FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil)) ?? []
         let inFile = copies.count == 1 && (try? Data(contentsOf: copies[0])) == unreadable && defaults.data(forKey: "unreadablePreferences") == nil
-        capture(PanelView().environment(restarted), folder.appending(path: "panel-unreadable.png"))
+        capture(PanelView(restarted), folder.appending(path: "panel-unreadable.png"))
         // The message comes back after a restart, until OK. The copy stays.
         let again = start(kept)
         let staysAfterRestart = again.keptSettings.map { URL(filePath: $0).lastPathComponent } == copies.first?.lastPathComponent
@@ -345,7 +345,7 @@ enum Snapshots {
             && copies.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
         let withoutFile = startWithUnreadable(blocked)
         let inDefaults = defaults.data(forKey: "unreadablePreferences") == unreadable && withoutFile.keptSettings == ""
-        capture(PanelView().environment(withoutFile), folder.appending(path: "panel-unreadable-no-file.png"))
+        capture(PanelView(withoutFile), folder.appending(path: "panel-unreadable-no-file.png"))
         let usageAlarms = usageAlarms(to: folder)
         let adjust = adjust(to: folder)
         let tasks = tasks(to: folder)
@@ -378,29 +378,36 @@ enum Snapshots {
         try? FileManager.default.removeItem(at: root)
     }
 
+    @discardableResult static func capture(_ panel: PanelView, _ url: URL) -> (height: CGFloat, scroll: CGFloat) {
+        // As when the real panel opens.
+        Task { await panel.store.notifications.updateStatus() }
+        CheckTools.wait()
+        return capture(Panel.width, url) { panel.content }
+    }
+
     /// Returns the height of the picture, and of the part that scrolls.
     @discardableResult
-    static func capture(_ view: some View, _ url: URL, background: Color = Color(nsColor: .windowBackgroundColor)) -> (height: CGFloat, scroll: CGFloat) {
-        let host = NSHostingView(rootView: view.background(background))
-        let window = NSWindow(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+    static func capture(_ width: CGFloat, _ url: URL, radius: CGFloat = 0, _ content: @escaping () -> Element) -> (height: CGFloat, scroll: CGFloat) {
+        let host = Host(width: width, content: content)
+        (host.fill, host.radius) = (radius == 0 ? .windowBackgroundColor : Ink.window, radius)
+        host.render()
+        let window = NSWindow(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.frame.size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFrontRegardless()
-        RunLoop.main.run(until: .now + 0.8)
-        window.setContentSize(host.fittingSize)
-        RunLoop.main.run(until: .now + 0.3)
-        save(host, url)
+        window.makeFirstResponder(nil)
+        RunLoop.main.run(until: .now + 0.2)
+        CheckTools.save(host, url)
         window.orderOut(nil)
+        defer { host.end() }
         return (host.bounds.height, InputCheck.scrollHeight(in: host))
     }
 
-    /// Two pixels per point on every screen, so that the text is sharp.
-    static func save(_ view: NSView, _ url: URL) {
-        let size = view.bounds.size
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
-                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-        rep.size = size
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    /// The other program draws it, with the state of this store.
+    static func settings(_ store: AppStore, _ page: String, _ file: URL) {
+        let window = SettingsWindow(store), end = Date(timeIntervalSinceNow: 20)
+        window.open(arguments: ["-page", page, "-file", file.path] + (UserDefaults.standard.bool(forKey: "NSRequiresAquaSystemAppearance") ? ["-NSRequiresAquaSystemAppearance", "YES"] : []))
+        while window.process != nil, Date() < end { RunLoop.main.run(until: .now + 0.05) }
     }
 }
 #endif

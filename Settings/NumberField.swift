@@ -1,32 +1,6 @@
 import SwiftUI
 
-/// Number fields for a duration: days, hours and minutes for a week, hours and minutes for five hours.
-/// Each number can be typed, or changed with the small buttons or the up and down arrow keys.
-struct DurationField: View {
-    let kind: LimitKind
-    @Binding var minutes: Int
-
-    var body: some View {
-        let parts = DurationParts(minutes: minutes)
-        HStack(spacing: 5) {
-            if kind == .weekly {
-                NumberField(name: "Days", unit: "d", top: 7, value: parts.days, step: { step($0 * 1440) }) {
-                    set(DurationParts(days: $0, hours: parts.hours, minutes: parts.minutes))
-                }
-            }
-            NumberField(name: "Hours", unit: "h", top: kind == .weekly ? 23 : 5, value: parts.hours, step: { step($0 * 60) }) {
-                set(DurationParts(days: parts.days, hours: $0, minutes: parts.minutes))
-            }
-            NumberField(name: "Minutes", unit: "min", top: 59, value: parts.minutes, step: { step($0) }) {
-                set(DurationParts(days: parts.days, hours: parts.hours, minutes: $0))
-            }
-        }
-    }
-
-    private func set(_ parts: DurationParts) { minutes = parts.total(limitedTo: kind) }
-    private func step(_ change: Int) { minutes = DurationParts.stepped(minutes, by: change, limitedTo: kind) }
-}
-
+/// A number that can be typed, or changed with the small buttons or the up and down arrow keys.
 struct NumberField: View {
     let name: String
     let unit: String

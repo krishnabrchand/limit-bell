@@ -1,5 +1,5 @@
 #if DEBUG
-import SwiftUI
+import AppKit
 
 /// Draws the settings and the alarms for the tasks of Claude Code and Codex, and checks them in a whole app: from the files of the hook to the window and the panel.
 /// Like the other pictures, with sample data and with its own preferences and folders. The hook itself does not run here.
@@ -20,13 +20,18 @@ extension Snapshots {
             return store
         }
         /// The user sees the picture, so this reads the words in it.
-        func shows(_ view: some View, _ picture: String, _ words: String...) -> Bool {
-            let url = folder.appending(path: "\(picture).png")
-            capture(view, url)
-            let text = InputCheck.readText(in: url)
+        func reads(_ picture: String, _ words: [String]) -> Bool {
+            let text = InputCheck.readText(in: folder.appending(path: "\(picture).png"))
             return words.allSatisfy(text.contains)
         }
-        func settings(_ store: AppStore) -> some View { TasksView().environment(store).frame(width: 660, height: 500) }
+        func shows(_ panel: PanelView, _ picture: String, _ words: String...) -> Bool {
+            capture(panel, folder.appending(path: "\(picture).png"))
+            return reads(picture, words)
+        }
+        func settingsShow(_ store: AppStore, _ picture: String, _ words: String...) -> Bool {
+            settings(store, "tasks", folder.appending(path: "\(picture).png"))
+            return reads(picture, words)
+        }
 
         var preferences = Preferences()
         preferences.accounts[0].folder = login.path
@@ -40,12 +45,12 @@ extension Snapshots {
 
         try? Data("{ broken".utf8).write(to: file.url)
         store.setTasksConnected(true, hooks)
-        expect("a broken file stays", shows(settings(store), "tasks-broken", "not valid JSON") && (try? String(contentsOf: file.url, encoding: .utf8)) == "{ broken")
+        expect("a broken file stays", settingsShow(store, "tasks-broken", "not valid JSON") && (try? String(contentsOf: file.url, encoding: .utf8)) == "{ broken")
         try? Data(#"{"model":"opus"}"#.utf8).write(to: file.url)
         store.refreshBridgeStatus()
-        expect("no line before Connect", store.connectedTools.isEmpty && !shows(PanelView().environment(store), "tasks-none", "Claude tasks running"))
+        expect("no line before Connect", store.connectedTools.isEmpty && !shows(PanelView(store), "tasks-none", "Claude tasks running"))
         store.setTasksConnected(true, hooks)
-        expect("connected", shows(settings(store), "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow"))
+        expect("connected", settingsShow(store, "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow"))
 
         /// As the hook writes it. Process 1 always runs.
         func write(_ project: String, _ kind: String, _ event: String, ago: Double, _ tasks: String = "") {
@@ -54,20 +59,20 @@ extension Snapshots {
         func titles(_ store: AppStore) -> [String] { store.refresh(); InputCheck.wait(); return store.ringing.map(\.title) }
         func bannerShows(_ picture: String, _ words: String...) -> Bool {
             guard let view = store.banner.panel?.contentView else { return false }
-            save(view, folder.appending(path: "\(picture).png"))
+            CheckTools.save(view, folder.appending(path: "\(picture).png"))
             let text = InputCheck.readText(in: folder.appending(path: "\(picture).png")).replacingOccurrences(of: "\n", with: " ")
             return words.allSatisfy(text.contains)
         }
         let done = "All Claude tasks are done", waiting = "Claude is waiting for your answer"
         for (project, ago) in [("website", 300.0), ("api", 290), ("docs", 280), ("shop", 200)] { write(project, "start", "UserPromptSubmit", ago: ago) }
         expect("nothing rings while they work", titles(store) == [])
-        expect("the line in the panel", shows(PanelView().environment(store), "tasks-panel", "4 Claude tasks running"))
+        expect("the line in the panel", shows(PanelView(store), "tasks-panel", "4 Claude tasks running"))
         write("shop", "wait", "Notification", ago: 20)
         expect("questions are off", titles(store) == [] && store.banner.panel == nil)
         store.preferences.waitingNotice = .alarm
         write("shop", "wait", "Notification", ago: 1)
         // Only a question after the last one that was seen.
-        expect("a question rings", titles(store) == [waiting] && shows(PanelView().environment(store), "tasks-waiting", "for your"))
+        expect("a question rings", titles(store) == [waiting] && shows(PanelView(store), "tasks-waiting", "for your"))
 
         // One is done while an alarm rings. Its banner is silent, below the alarm window, and takes no keyboard focus.
         store.preferences.eachTaskNotice = .banner
@@ -86,15 +91,15 @@ extension Snapshots {
         store.banner.pointer = { .zero }
         RunLoop.main.run(until: .now + 1.5)
         expect("then goes by itself", store.banner.panel == nil)
-        expect("the finished tasks in the panel", shows(PanelView().environment(store), "tasks-finished", "1 Claude task running", "website", "docs"))
+        expect("the finished tasks in the panel", shows(PanelView(store), "tasks-finished", "1 Claude task running", "website", "docs"))
 
         store.preferences.waitingNotice = .off
         expect("no question alarm after it is switched off", titles(store) == [])
         write("shop", "stop", "Stop", ago: 10, "shell\trunning\n")
         expect("all done, once", titles(store) == [done] && store.ringing[0].body.hasPrefix("4 tasks, ") && store.ringing[0].body.hasSuffix("m. 1 stopped with an error. A background command still runs.") && store.banner.panel == nil, store.ringing.first?.body ?? "nil")
-        if let window = store.alarmWindow.contentView { save(window, folder.appending(path: "tasks-window.png")) }
+        if let window = store.alarmWindow.contentView { CheckTools.save(window, folder.appending(path: "tasks-window.png")) }
         expect("the window", InputCheck.readText(in: folder.appending(path: "tasks-window.png")).contains(done))
-        expect("in the panel", shows(PanelView().environment(store), "tasks-ringing", "are done", "No Claude tasks running"))
+        expect("in the panel", shows(PanelView(store), "tasks-ringing", "are done", "No Claude tasks running"))
         let restarted = start()
         expect("after a restart", titles(restarted) == [done] && restarted.finishedTasks.map(\.name) == ["shop", "docs", "api", "website"])
         restarted.stop(restarted.ringing[0])
@@ -126,7 +131,7 @@ extension Snapshots {
 
         // Codex too. The user first has to allow its hooks, so nothing arrives at first.
         store.setTasksConnected(true, codex)
-        expect("Codex waits for the first task", shows(settings(store), "settings-tasks-codex", "Waiting for the first task", "One more step") && store.connectedTools == [.claude, .codex])
+        expect("Codex waits for the first task", settingsShow(store, "settings-tasks-codex", "Waiting for the first task", "One more step") && store.connectedTools == [.claude, .codex])
         func writeCodex(_ project: String, _ kind: String, _ event: String, ago: Double, agent: String = "") {
             try? Data("\(Date().timeIntervalSince1970 - ago) \(event) 1 \(project)\n".utf8).write(to: codex.eventsURL.appending(path: "x-\(project)\(agent).\(kind)"))
         }
@@ -136,8 +141,8 @@ extension Snapshots {
         writeCodex("shop", "start", "UserPromptSubmit", ago: 0.2)
         writeCodex("shop", "start", "UserPromptSubmit", ago: 0.1, agent: "~agent")
         writeCodex("shop", "stop", "Stop", ago: 0)
-        expect("both in the panel", titles(store) == [] && shows(PanelView().environment(store), "tasks-both", "1 Claude task, 1 Codex task running"))
-        expect("Codex is connected", store.hasSeenCodexTask && start().hasSeenCodexTask && !shows(settings(store), "settings-tasks-both", "Waiting for"))
+        expect("both in the panel", titles(store) == [] && shows(PanelView(store), "tasks-both", "1 Claude task, 1 Codex task running"))
+        expect("Codex is connected", store.hasSeenCodexTask && start().hasSeenCodexTask && !settingsShow(store, "settings-tasks-both", "Waiting for"))
         write("website", "stop", "Stop", ago: 0)
         RunLoop.main.run(until: .now + TaskWatch.pause + 0.1)
         expect("the agent of Codex still works", titles(store) == [])

@@ -1,36 +1,24 @@
 #if DEBUG
-import SwiftUI
+import AppKit
 
-/// Types and clicks in a real DurationField, with events sent only to its own window off screen.
+/// Types and clicks in the panel, with events sent only to its own window off screen.
 /// Nothing reaches other apps, and the window does not take the keyboard from the user.
 enum InputCheck {
+    typealias Window = CheckTools.Window
     @Observable final class Model { var minutes = 0 }
-
-    final class Window: NSWindow {
-        // The fields behave as in the focused panel, without taking the real focus.
-        override var isKeyWindow: Bool { true }
-        override var canBecomeKey: Bool { true }
-    }
-
-    private struct Host: View {
-        @Bindable var model: Model
-        var body: some View {
-            DurationField(kind: .fiveHour, minutes: $model.minutes).padding()
-                // Like the editor, which fills in the time left as it opens.
-                .onAppear { model.minutes = 134 }
-        }
-    }
 
     static func run() -> String {
         let model = Model()
-        let (host, window) = open(Host(model: model))
+        // Like the editor, which fills in the time left as it opens.
+        model.minutes = 134
+        let (host, window) = open(200) { row(0, Box(padding: 16)) { durationField(.fiveHour, model.minutes) { model.minutes = $0 } } }
         wait()
 
         func byPosition(_ views: [NSView]) -> [NSView] {
             views.sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
         }
-        let fields = byPosition(all(NSTextField.self, in: host).filter(\.isEditable))
-        let steppers = byPosition(all(NSStepper.self, in: host))
+        let fields = byPosition(all(NumberField.self, in: host))
+        let steppers = byPosition(all(Stepper.self, in: host))
         guard fields.count == 2, steppers.count == 2 else { return "input: found \(fields.count) fields, \(steppers.count) steppers" }
 
         func key(_ characters: String, _ code: UInt16) { press(characters, code, in: window); wait() }
@@ -50,7 +38,7 @@ enum InputCheck {
         func expect(_ name: String, _ minutes: Int) {
             steps.append("\(name) \(model.minutes == minutes ? "ok" : "WRONG (\(model.minutes), expected \(minutes))")")
         }
-        func shown() -> String { fields.map { ($0 as! NSTextField).stringValue }.joined(separator: ":") }
+        func shown() -> String { fields.map { ($0 as! NumberField).text }.joined(separator: ":") }
         expect("opens with 2:14", 134)
         steps.append("shows \(shown())")
         window.makeFirstResponder(fields[0]); wait()
@@ -74,34 +62,9 @@ enum InputCheck {
         return "input: " + steps.joined(separator: ", ")
     }
 
-    /// The length must stay between 1 minute and 5 hours, also while the field is empty for a moment.
-    static func typeSnoozeLength(in settings: some View, saved: () -> Int) -> String {
-        let (host, window) = open(settings)
-        defer { window.orderOut(nil) }
-        RunLoop.main.run(until: .now + 0.4)
-        guard let field = all(NSTextField.self, in: host).first(where: { $0.isEditable }) else { return "snooze length: WRONG, no field" }
-        window.makeFirstResponder(field); wait()
-        var steps: [String] = []
-        func expect(_ name: String, _ minutes: Int) { steps.append("\(name) \(saved() == minutes ? "ok" : "WRONG (\(saved()))")") }
-        func key(_ characters: String, _ code: UInt16) { press(characters, code, in: window); wait() }
-        func clear() { (window.firstResponder as? NSText)?.selectAll(nil); key("\u{7F}", 51) }
-        expect("opens with 10", 10)
-        clear(); expect("empty field keeps it", 10)
-        key("0", 29); expect("type 0 keeps it", 10)
-        key("5", 23); expect("type 5", 5)
-        clear(); key("9", 25); key("0", 29); expect("type 90", 90)
-        key("0", 29); expect("type 900, limited to 300", 300)
-        key("\u{F700}", 126); expect("arrow up stays at 300", 300)
-        clear(); key("1", 18); key("\u{F701}", 125); expect("arrow down stays at 1", 1)
-        key("\u{F700}", 126); expect("arrow up", 2)
-        return "snooze length: " + steps.joined(separator: ", ")
-    }
-
-    /// The buttons in window coordinates, from the top and from the left. SwiftUI uses one kind of view for normal buttons, and one for links.
-    /// The first kind is right only in a window that has just opened, because SwiftUI does not move these views later.
+    /// The buttons and links in window coordinates, from the top and from the left.
     static func buttons(in content: NSView) -> [NSRect] {
-        all(NSView.self, in: content).filter { ["KeyViewProxy", "SwiftUIAppKitButton"].contains("\(type(of: $0))") }.map { $0.convert($0.bounds, to: nil) }
-            .sorted { ($0.maxY, $1.minX) > ($1.maxY, $0.minX) }
+        all(Press.self, in: content).filter { $0.look.style != .plain }.map { $0.convert($0.bounds, to: nil) }.sorted { ($0.maxY, $1.minX) > ($1.maxY, $0.minX) }
     }
 
     /// Clicks a button of the alarm window like a mouse: Stop, or the lower one, Snooze. For an alarm with a short text.
@@ -115,10 +78,10 @@ enum InputCheck {
 
     /// Another alarm starts to ring behind the first one. A click on the first one must count at once.
     /// The rows that are new, or that have moved under the pointer, must wait.
-    static func answerWhileAnotherRings(_ panel: some View, ring: () -> Void, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
+    static func answerWhileAnotherRings(_ panel: PanelView, ring: () -> Void, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
-        func update() { RunLoop.main.run(until: .now + 0.05); window.setContentSize(host.fittingSize); host.layoutSubtreeIfNeeded() }
+        func update() { RunLoop.main.run(until: .now + 0.05) }
         func pause() { update(); RunLoop.main.run(until: .now + 0.7) }
         /// From the top of the panel, which stays in its place.
         func fromTop() -> [NSRect] { buttons(in: host).map { $0.offsetBy(dx: 0, dy: -host.bounds.height) } }
@@ -149,10 +112,10 @@ enum InputCheck {
 
     /// Types in the description while it is at the lower edge of the part that scrolls. The whole field must stay in view, and the cursor
     /// with it. The panel must not move without a need.
-    static func typeAtLowerEdge(in panel: some View) -> String {
+    static func typeAtLowerEdge(in panel: PanelView) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
-        guard let field = descriptionField(host, window), let area = field.enclosingScrollView, let content = area.documentView else { return "lower edge: WRONG, no field" }
+        guard let field = descriptionField(host), let area = field.enclosingScrollView, let content = area.documentView else { return "lower edge: WRONG, no field" }
         var steps: [String] = []
         func expect(_ name: String, _ isRight: Bool, _ detail: String = "") { steps.append("\(name) " + (isRight ? "ok" : "WRONG" + detail)) }
         func offset() -> CGFloat { area.contentView.bounds.minY }
@@ -174,7 +137,7 @@ enum InputCheck {
             }
         }
         expect("the open form does not scroll", offset() == 0 && !isFieldInView(), " (\(offset()))")
-        window.makeFirstResponder(field)
+        window.makeFirstResponder(field.editor)
         scroll(field.bounds.height)
         let start = offset()
         expect("starts at the edge", isFieldInView() && start > 0, " (\(start))")
@@ -200,15 +163,13 @@ enum InputCheck {
     }
 
     /// The height of the part of the panel that scrolls.
-    static func scrollHeight(in host: NSView) -> CGFloat { all(NSScrollView.self, in: host).first?.bounds.height ?? 0 }
+    static func scrollHeight(in host: NSView) -> CGFloat { all(Scroll.self, in: host).first?.bounds.height ?? 0 }
 
     /// Double-clicks and holds Return on the first of several ringing alarms. Each gesture must answer one alarm, and the next one must work again.
-    static func answerInPanel(_ panel: some View, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
+    static func answerInPanel(_ panel: PanelView, alarms: () -> (ringing: [String], snoozed: [String])) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
         func pause() { RunLoop.main.run(until: .now + 0.7) }
-        pause()
-        window.setContentSize(host.fittingSize)
         pause()
         var (ringing, snoozed) = alarms()
         var steps = ["\(ringing.count) alarms"]
@@ -241,14 +202,13 @@ enum InputCheck {
     }
 
     /// After undo and redo, the text on screen and the saved text must be the same, in the name and in the description.
-    static func undo(in panel: some View, saved: @escaping () -> CustomAlarm) -> String {
+    static func undo(in panel: PanelView, saved: @escaping () -> CustomAlarm) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
-        guard let field = descriptionField(host, window),
-              let name = all(NSTextField.self, in: host).first(where: { $0.isEditable && $0.frame.width > 150 && $0 !== field }) else { return "undo: WRONG, no fields" }
+        guard let field = descriptionField(host), let name = all(TextField.self, in: host).first(where: { $0 !== field }) else { return "undo: WRONG, no fields" }
         var steps: [String] = []
-        for (title, field, text) in [("name", name, { saved().label }), ("description", field, { saved().note ?? "" })] as [(String, NSTextField, () -> String)] {
-            window.makeFirstResponder(field); wait()
+        for (title, field, text) in [("name", name, { saved().label }), ("description", field, { saved().note ?? "" })] as [(String, TextField, () -> String)] {
+            window.makeFirstResponder(field.editor); wait()
             guard let editor = window.firstResponder as? NSTextView, let undo = editor.undoManager else { return "undo: WRONG, no undo in \(title)" }
             let start = editor.string
             editor.setSelectedRange(NSRange(location: (start as NSString).length, length: 0))
@@ -274,15 +234,15 @@ enum InputCheck {
     }
 
     /// Types a description in the panel, with the form of the alarm open. The panel may grow with a new line, but not with the first letter.
-    static func typeDescription(in panel: some View, saved: () -> String?) -> String {
+    static func typeDescription(in panel: PanelView, saved: () -> String?) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
-        guard let field = descriptionField(host, window) else { return "description: WRONG, no field" }
-        func height() -> Int { wait(); return Int(host.fittingSize.height) }
+        guard let field = descriptionField(host) else { return "description: WRONG, no field" }
+        func height() -> Int { wait(); return Int(host.bounds.height) }
         func type(_ text: String) { for c in text { press(String(c), 0, in: window); RunLoop.main.run(until: .now + 0.005) } }
 
         var heights = [height()]
-        window.makeFirstResponder(field); wait()
+        window.makeFirstResponder(field.editor); wait()
         type("S"); heights.append(height())
         type("end it to the team"); heights.append(height())
         let first = saved()
@@ -293,11 +253,11 @@ enum InputCheck {
     }
 
     /// Return must add a line at the cursor and select nothing. The field grows to four lines and then scrolls.
-    static func pressReturn(in panel: some View, saved: () -> String?) -> String {
+    static func pressReturn(in panel: PanelView, saved: () -> String?) -> String {
         let (host, window) = open(panel)
         defer { window.orderOut(nil) }
-        guard let field = descriptionField(host, window) else { return "return: WRONG, no field" }
-        window.makeFirstResponder(field); wait()
+        guard let field = descriptionField(host) else { return "return: WRONG, no field" }
+        window.makeFirstResponder(field.editor); wait()
         guard let editor = window.firstResponder as? NSTextView else { return "return: WRONG, the field cannot be edited" }
         func type(_ text: String) { for c in text { press(String(c), 0, in: window) }; wait() }
         func key(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) { press(characters, code, modifiers, in: window); wait() }
@@ -308,7 +268,7 @@ enum InputCheck {
             steps.append("\(name) \(isRight ? "ok" : "WRONG (\((saved() ?? "nil").debugDescription), selected \(editor.selectedRange()))")")
         }
         var heights: [Int] = []
-        func measure() { heights.append(Int(host.fittingSize.height)) }
+        func measure() { heights.append(Int(host.bounds.height)) }
         type("Buy milk"); measure()
         key("\r", 36); expect("at the end", "Buy milk\n", cursor: 9)
         type("x"); expect("next letter", "Buy milk\nx", cursor: 10); measure()
@@ -332,48 +292,48 @@ enum InputCheck {
     }
 
     /// A long text must scroll inside a small window. Off screen, macOS ignores the wheel, so this only compares the sizes.
-    static func measureLongText(in alarm: some View) -> String {
-        let (host, window) = open(alarm)
+    static func measureLongText(in alarm: @escaping () -> Element) -> String {
+        let (host, window) = open(380, alarm)
         defer { window.orderOut(nil) }
         RunLoop.main.run(until: .now + 0.4)
         guard let area = all(NSScrollView.self, in: host).first, let text = area.documentView else { return "long alarm: WRONG, no scroll area" }
-        return "long alarm: window \(Int(host.fittingSize.height)) high, text \(Int(text.frame.height)), shown \(Int(area.contentView.bounds.height))"
+        return "long alarm: window \(Int(host.bounds.height)) high, text \(Int(text.frame.height)), shown \(Int(area.contentView.bounds.height))"
     }
 
-    static func open(_ view: some View) -> (NSView, Window) {
-        let host = NSHostingView(rootView: view)
-        let window = Window(contentRect: NSRect(origin: .init(x: -5000, y: -5000), size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
+    /// The real panel, off screen. It works as if it had the keyboard, without taking the real focus.
+    final class OpenPanel: Panel {
+        override var isKeyWindow: Bool { true }
+    }
+
+    static func open(_ panel: PanelView) -> (NSView, NSWindow) {
+        let window = OpenPanel(panel)
+        (window.topLeft, window.host.fill) = (NSPoint(x: -5000, y: -4000), .windowBackgroundColor)
+        window.host.render()
         window.orderFrontRegardless()
+        window.makeFirstResponder(nil)
+        return (window.host, window)
+    }
+
+    static func open(_ width: CGFloat, _ content: @escaping () -> Element) -> (NSView, Window) {
+        let host = Host(width: width, content: content)
+        host.fill = .windowBackgroundColor
+        host.render()
+        let window = CheckTools.open(host, host.frame.size)
+        host.onResize = { [weak window] in window?.setContentSize($0) }
         return (host, window)
     }
 
-    /// The lower one of the two wide fields in the form of an own alarm.
-    private static func descriptionField(_ host: NSView, _ window: Window) -> NSTextField? {
-        RunLoop.main.run(until: .now + 0.6)
-        window.setContentSize(host.fittingSize)
-        wait()
-        let fields = all(NSTextField.self, in: host).filter { $0.isEditable && $0.frame.width > 150 }
+    /// The lower one of the two fields in the form of an own alarm.
+    private static func descriptionField(_ host: NSView) -> TextField? {
+        RunLoop.main.run(until: .now + 0.4)
+        let fields = all(TextField.self, in: host)
         return fields.count == 2 ? fields.min { $0.convert($0.bounds, to: nil).maxY < $1.convert($1.bounds, to: nil).maxY } : nil
     }
 
-    static func wait() { RunLoop.main.run(until: .now + 0.15) }
-
-    static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
-        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
-    }
-
-    /// With `repeats`, the key is held down for a while.
+    static func wait() { CheckTools.wait() }
+    static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] { CheckTools.all(type, in: view) }
     static func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], repeats: Int = 0, in window: NSWindow) {
-        for (i, type) in ([.keyDown] + Array(repeating: .keyDown, count: repeats) + [.keyUp] as [NSEvent.EventType]).enumerated() {
-            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: type == .keyDown && i > 0, keyCode: code) {
-                // Through the queue of this app, so that it is the current event, like a real key.
-                NSApp.postEvent(event, atStart: true)
-                if let event = NSApp.nextEvent(matching: [.keyDown, .keyUp], until: .now, inMode: .default, dequeue: true) { window.sendEvent(event) }
-                if repeats > 0 { RunLoop.main.run(until: .now + 0.12) }
-            }
-        }
+        CheckTools.press(characters, code, modifiers, repeats: repeats, in: window)
     }
 }
 #endif

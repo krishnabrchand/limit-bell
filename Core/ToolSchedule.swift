@@ -14,8 +14,13 @@ struct ToolSchedule {
         guard !isAsking else { return false }
         guard let started else { return true }
         if soon, failures == 0 { return now.timeIntervalSince(ended ?? started) >= 10 }
-        return now.timeIntervalSince(started) >= (soon ? 60 : [60, 60, 120, 300, 600][min(failures, 4)])
+        return now.timeIntervalSince(started) >= (soon ? 60 : pause)
     }
+
+    private var pause: TimeInterval { [60, 60, 120, 300, 600][min(failures, 4)] }
+
+    /// The next time to ask. Nil while a reading runs, because its end counts then.
+    var next: Date? { isAsking ? nil : started.map { $0 + pause } }
 
     mutating func begin(_ now: Date) { (started, isAsking) = (now, true) }
 
