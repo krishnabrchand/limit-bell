@@ -4,6 +4,8 @@ LimitBell is a small Mac app that shows how much of your AI plan you have used. 
 
 <img src="docs/images/panel-one-account.png" alt="The LimitBell panel with one Claude account: two usage bars, reset times, and alarms" width="340">
 
+**[Download LimitBell](https://github.com/krishnabrchand/limit-bell/releases/latest)** (on that page, click `LimitBell.zip`). The first time you open it, macOS shows a warning. See [Install from a zip file](#install-from-a-zip-file).
+
 ## Contents
 
 1. [Words used in this guide](#1-words-used-in-this-guide)
@@ -126,7 +128,7 @@ A *command-line tool* is a program that you use in Terminal. [Section 6](#6-firs
 
 ### Install from a zip file
 
-Use these steps if someone sent you `LimitBell.zip`. Only open it if you know and trust the person who sent it.
+Get the newest `LimitBell.zip` from the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). If someone sent you the zip, only open it if you know and trust that person.
 
 1. Double-click `LimitBell.zip`. The app **LimitBell** appears next to it. Safari can do this by itself. If you see the app **LimitBell** in your Downloads folder, go to step 2.
 2. Drag **LimitBell** into your **Applications** folder.
@@ -160,7 +162,7 @@ Always use the copy in Applications. The copy in the build folder uses the same 
 
 ### Update
 
-LimitBell does not update itself. When you get a new zip:
+LimitBell does not update itself, and it does not tell you about new versions. The newest one is always on the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). When you have the new zip:
 
 1. Click the bell, then the power button, to quit LimitBell.
 2. Double-click the new zip.
@@ -899,7 +901,13 @@ There are 140 tests in 18 groups. They use small stand-in scripts and temporary 
    ditto -c -k --keepParent build/Release/Build/Products/Release/LimitBell.app ~/Desktop/LimitBell.zip
    ```
 
-4. Send this guide too, because the zip contains only the app. See the next part.
+4. Publish it as a release on GitHub, with the version as the tag. The file name must stay `LimitBell.zip`:
+
+   ```bash
+   gh release create v1.1 ~/Desktop/LimitBell.zip --title "LimitBell 1.1" --generate-notes
+   ```
+
+   If you send the zip yourself instead, send this guide too, because the zip contains only the app. See the next part.
 
 ### Share this guide
 
