@@ -41,7 +41,9 @@ extension Snapshots {
         preferences.accounts.append(Account(provider: .codex, folder: codexLogin.path))
         preferences.ringUntilStopped = true
         defaults.set(try? JSONEncoder().encode(preferences), forKey: "preferences")
-        let store = start(), hooks = store.taskHooks[0], codex = store.taskHooks[1]
+        let store = start(), hooks = store.taskHooks[1], codex = store.taskHooks[3]
+        // The usual folders are real, so nothing here may connect them.
+        guard store.taskHooks.map(\.isUsual) == [true, false, true, false] else { return "tasks: WRONG, the usual folders are not the first ones" }
 
         try? Data("{ broken".utf8).write(to: file.url)
         store.setTasksConnected(true, hooks)
@@ -50,7 +52,7 @@ extension Snapshots {
         store.refreshBridgeStatus()
         expect("no line before Connect", store.connectedTools.isEmpty && !shows(PanelView(store), "tasks-none", "Claude tasks running"))
         store.setTasksConnected(true, hooks)
-        expect("connected", settingsShow(store, "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow"))
+        expect("connected", settingsShow(store, "settings-tasks", "Disconnect", "When each task finishes", "Banner", "you also have to allow", "Used by the Claude app", "Used by the ChatGPT app"))
 
         /// As the hook writes it. Process 1 always runs.
         func write(_ project: String, _ kind: String, _ event: String, ago: Double, _ tasks: String = "") {

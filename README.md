@@ -175,7 +175,9 @@ Your accounts, times and alarms stay.
 
 Do the steps in this order.
 
-1. **Disconnect the status line**, if you connected it. Open **Settings > Accounts**, select each Claude account, and click **Disconnect** next to **Status line (optional)**. This gives Claude Code its old setting back. If you never clicked **Connect**, skip this step. If you do not see the row, see [The status line row is missing](#the-status-line-row-is-missing). Do the same in **Settings > Tasks** for each tool that you connected.
+1. Disconnect everything that you connected. If you never clicked **Connect**, skip this step.
+   - **Tasks:** in **Settings > Tasks**, click **Disconnect** in each row that has this button. It is not enough to remove your accounts, because the normal folders stay connected.
+   - **Status line:** in **Settings > Accounts**, select each Claude account, and click **Disconnect** next to **Status line (optional)**. This gives Claude Code its old setting back. If you do not see the row, see [The status line row is missing](#the-status-line-row-is-missing).
 2. In **Settings > General**, turn off **Open at login**.
 3. Click the bell, then the power button, to quit LimitBell.
 4. Move **LimitBell** from Applications to the Trash.
@@ -373,7 +375,7 @@ If you give Claude Code or Codex a long task, or several at once, LimitBell can 
 <img src="docs/images/claude-tasks-window.png" alt="The alarm window: All Claude tasks are done, 2 tasks, 4 minutes, with the buttons Stop and Snooze" width="380">
 
 1. Open **Settings > Tasks**.
-2. Click **Connect** next to **Claude Code**, **Codex**, or both. This adds a few entries, called *hooks*, to a file of the tool: `settings.json` of Claude Code, or `hooks.json` of Codex. If the file is there, LimitBell makes a backup next to it first. Your other settings and hooks stay. **Disconnect** removes only these entries. For Codex, there is [one more step](#allow-the-hooks-in-codex).
+2. Click **Connect** next to **Claude Code**, **Codex**, or both. This adds a few entries, called *hooks*, to a file of the tool: `settings.json` of Claude Code, or `hooks.json` of Codex. If the file is there, LimitBell makes a backup next to it first. Your other settings and hooks stay. **Disconnect** removes only these entries. For Codex, there is [one more step](#allow-the-hooks-in-codex). If you see several rows for a tool, see [Which rows to connect](#which-rows-to-connect).
 3. Choose **Off**, **Banner** or **Alarm** for each moment:
 
 | Moment | At the start |
@@ -391,6 +393,15 @@ An **alarm** has a sound and a window with **Stop** and **Snooze**. A **banner**
 <img src="docs/images/claude-tasks-banner.png" alt="A banner: 3 Claude tasks finished, with the names of the projects" width="340">
 
 The panel shows how many tasks run now. Below that, you see the last five that are done, and when.
+
+#### Which rows to connect
+
+**Settings > Tasks** has one row for each login folder. The first row of each tool is always the normal folder, `~/.claude` or `~/.codex`, also if no account in LimitBell uses it.
+
+- **Normal folder:** connect it if you work in the Claude app or the ChatGPT app, or in Terminal without naming a folder. The apps use this folder with every account.
+- **Another folder:** connect it if you work with your [second login](#8-several-accounts-at-one-provider) in Terminal.
+
+You can connect both. The normal folder stays connected until you click **Disconnect** in its row, also if you change or remove accounts.
 
 #### Allow the hooks in Codex
 
@@ -515,7 +526,7 @@ With two or more accounts in the menu bar, each number has a name, for example `
 2. Click **Remove account**.
 3. The card asks **Remove this account and its alarms?** Click **Remove**.
 
-LimitBell forgets the times, reset alarms and usage alarms of this account. If the status line was connected, LimitBell disconnects it. It also disconnects the tasks of this login, unless another account uses the same login. Your real account at the provider does not change.
+LimitBell forgets the times, reset alarms and usage alarms of this account. If the status line was connected, LimitBell disconnects it. It also disconnects the tasks of its folder, but not if this is the normal folder (`~/.claude` or `~/.codex`) or if another account uses it. Your real account at the provider does not change.
 
 ## 8. Several accounts at one provider
 
@@ -571,6 +582,8 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 CODEX_HOME=~/.codex-work codex
 ```
 
+If you want messages about [tasks](#know-when-claude-and-codex-tasks-are-done) of the second login too, click **Connect** in its row in **Settings > Tasks**.
+
 ### Change the default account
 
 The *default account* is the one in the normal folder: `~/.claude` for Claude Code, and `~/.codex` for Codex. The commands `claude` and `codex` use it when you do not name a folder.
@@ -581,24 +594,21 @@ This example starts with a work account in the normal folder. You want your priv
 
 #### Claude: change the default
 
-Do the steps in this order. If you choose the new folder for Work before you add Private, no account uses `~/.claude` any more, and LimitBell disconnects the [tasks](#know-when-claude-and-codex-tasks-are-done) there.
-
 1. Sign in with your **work** account in a new folder:
 
    ```bash
    CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
    ```
 
-2. In LimitBell, click the bell, then **Add account > Claude**. Type the name **Private**. Do not change its folder. LimitBell now says that another account **already uses this login**. This is normal for the moment.
-3. In **Settings > Accounts**, select your work account. Next to **Account folder**, click **Choose…** and select `.claude-work` in your home folder. Until you finish the next step, Private shows the numbers of the work account.
-4. Sign in with your **private** account in the normal folder:
+2. In LimitBell, open **Settings > Accounts** and select your work account. Next to **Account folder**, click **Choose…** and select `.claude-work` in your home folder.
+3. Sign in with your **private** account in the normal folder:
 
    ```bash
    claude auth login
    ```
 
    If your browser opens with the wrong account, change the account there, or open the link in a private window. If Claude Code says that you are already signed in, sign out first with `claude auth logout`, and then sign in.
-5. Check both folders:
+4. Check both folders:
 
    ```bash
    claude auth status
@@ -609,7 +619,7 @@ Do the steps in this order. If you choose the new folder for Work before you add
    ```
 
    The answer shows if you are signed in (`loggedIn`), the account (`email`), and the folder (`configDirectory`). If you do not see an email address, see [Which account is it?](#which-account-is-it).
-6. In **Settings > Accounts**, select Private and click **Clear saved usage**. This removes the old numbers of the work account. If you want Private in the menu bar, turn on **Show in the menu bar**.
+5. In LimitBell, click the bell, then **Add account > Claude**. Type the name **Private**. Do not change its folder. If you want it in the menu bar, turn on **Show in the menu bar**.
 
 #### Codex and ChatGPT: change the default
 
@@ -625,16 +635,15 @@ If you have only the ChatGPT app, write `/Applications/ChatGPT.app/Contents/Reso
    mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login
    ```
 
-2. In LimitBell, click the bell, then **Add account > Codex** (or **ChatGPT**, if your work account is a ChatGPT account there). Type the name **Private**. Do not change its folder.
-3. In **Settings > Accounts**, select your work account and choose `.codex-work` as its **Account folder**. If you have a Codex and a ChatGPT account for work, do this for both.
-4. Sign in with your **private** account in the normal folder:
+2. In LimitBell, open **Settings > Accounts**, select your work account, and choose `.codex-work` as its **Account folder**. If you have a Codex and a ChatGPT account for work, do this for both.
+3. Sign in with your **private** account in the normal folder:
 
    ```bash
    codex login
    ```
 
    If your browser opens with the wrong account, change the account there. If it does not work, sign out first with `codex logout`, and then sign in.
-5. Check both folders:
+4. Check both folders:
 
    ```bash
    codex login status
@@ -645,7 +654,7 @@ If you have only the ChatGPT app, write `/Applications/ChatGPT.app/Contents/Reso
    ```
 
    This shows only **Logged in using ChatGPT** or **Not logged in**. It does not name the account. See [Which account is it?](#which-account-is-it).
-6. In **Settings > Accounts**, select Private and click **Clear saved usage**. If you want Private in the menu bar, turn on **Show in the menu bar**.
+5. In LimitBell, click the bell, then **Add account > Codex** (or **ChatGPT**). Type the name **Private**. Do not change its folder. If you want it in the menu bar, turn on **Show in the menu bar**.
 
 #### Which account is it?
 
@@ -656,8 +665,8 @@ Compare the numbers. LimitBell shows the plan, the percentages and the reset tim
 - **The command without a folder** now uses the private account. For the work account, write the folder each time. See [Step 3](#step-3-use-the-right-login-when-you-work).
 - **Your own settings stay in the normal folder.** For example, your rules, settings and earlier conversations stay in `~/.claude` or `~/.codex`. The new work folder starts without them.
 - **The alarms of the work account stay.** LimitBell reads its numbers again from the new folder.
-- **Tasks:** they stay connected in the normal folder. For the work folder, open **Settings > Tasks** and click **Connect** in its own row. For Codex, you also have to [allow the hooks](#allow-the-hooks-in-codex) again, because Codex keeps this for each folder.
-- **Status line:** if you connected the optional [status line](#optional-the-claude-status-line) of Claude Code, LimitBell disconnects it in step 3. Click **Connect** again for each account.
+- **Tasks:** if the normal folder was connected, it stays connected. The work folder has its own row in **Settings > Tasks**. See [Which rows to connect](#which-rows-to-connect). For Codex, you also have to [allow the hooks](#allow-the-hooks-in-codex) there, because Codex keeps this for each folder.
+- **Status line:** if you connected the optional [status line](#optional-the-claude-status-line) of Claude Code, LimitBell disconnects it in step 2. Click **Connect** again for each account.
 
 ### Common mistakes
 
@@ -665,7 +674,6 @@ Compare the numbers. LimitBell shows the plan, the percentages and the reset tim
 | --- | --- | --- |
 | Two accounts of one provider use the same folder | Only the first account in the list shows numbers. The other card says that it has no login of its own | Do steps 1 and 2 above |
 | You choose the data folder of a desktop app, such as the Claude or ChatGPT app | LimitBell says **This folder does not work** and keeps the old folder | You do not have to choose a folder for your first login. For a second one, choose the folder that you made in Terminal |
-| You choose a new folder for the only account in the normal folder | LimitBell disconnects the tasks of the normal folder | Add the other account first. See [Change the default account](#change-the-default-account). If it has happened, click **Connect** in **Settings > Tasks** |
 | You sign in with another account in the same folder | The card can show numbers of the old account for a while | Click **Clear saved usage** in **Settings > Accounts**. This also stops the [usage alarms](#add-a-usage-alarm) of the old account |
 
 A Codex account and a ChatGPT account can use the same folder. They then show the same numbers. If you click **Clear saved usage**, do it for both.
@@ -769,6 +777,7 @@ Use the way in which you installed it. If you do not know, look at the place in 
 | **You already have a status line. LimitBell keeps it: …** | Information only. Your own status line keeps working if you connect |
 | **“disableAllHooks” is on in these Claude Code settings. It also turns off the status line, so no usage arrives.** | The status line cannot work with this Claude Code setting. The normal way to get numbers still works. Turn the setting off, or click **Disconnect** next to **Status line (optional)** |
 | Tasks: **settings.json is not valid** or **hooks.json is not valid** | This file of Claude Code or Codex has an error in its text, or its hooks have an unusual form. LimitBell does not touch it. Correct the file, or ask someone technical |
+| Tasks: no messages about tasks in the Claude app or the ChatGPT app | These apps use the normal folder. Open **Settings > Tasks** and click **Connect** in the row with `~/.claude` or `~/.codex`. See [Which rows to connect](#which-rows-to-connect) |
 | Tasks: **Waiting for the first task** | No Codex task has reached LimitBell yet. Allow the hooks in Codex. See [Allow the hooks in Codex](#allow-the-hooks-in-codex) |
 | **“disableAllHooks” is on in this file. So Claude Code does not tell LimitBell anything.** | LimitBell cannot see Claude tasks with this Claude Code setting. Turn the setting off, or click **Disconnect** |
 | **Allow LimitBell in System Settings > General > Login Items.** | macOS needs your permission for **Open at login**. Turn LimitBell on there |
@@ -889,11 +898,11 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 140 tests in 18 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 144 tests in 19 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the DMG
 
-1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0.1) in the build settings.
+1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0.2) in the build settings.
 2. Build the finished app, as shown above.
 3. Make the DMG. It has the app and a shortcut to Applications:
 

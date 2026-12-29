@@ -59,16 +59,38 @@ extension Preferences {
         (eachTaskNotice, allTasksNotice, waitingNotice, taskMinutes) = (new.eachTaskNotice, new.allTasksNotice, new.waitingNotice, new.taskMinutes)
     }
 
-    /// For the login folders of all accounts, or for the usual one of each tool.
+    /// First the usual folder of each tool, also if no account uses it, because the desktop apps always use it. Then the other login folders of the accounts.
     func taskHooks(_ dataDirectory: URL) -> [TaskHooks] {
         TaskTool.allCases.flatMap { tool in
-            let users = accounts.filter { $0.provider.source == (tool == .claude ? .claudeTool : .codexTool) }
+            let users = accounts.filter { $0.provider.source == tool.usualAccount.provider.source }
             var folders: [URL] = []
-            for folder in (users.isEmpty ? [Account(provider: tool == .claude ? .claude : .codex)] : users).compactMap(\.folderURL) where !folders.contains(folder) {
-                folders.append(folder)
-            }
+            for folder in ([tool.usualAccount] + users).compactMap(\.folderURL) where !folders.contains(folder) { folders.append(folder) }
             return folders.map { TaskHooks(tool: tool, loginFolder: $0, dataDirectory: dataDirectory) }
         }
+    }
+
+    /// The connected folders that no account uses any more. Settings does not show them, so the user could not disconnect them.
+    /// Never the usual folder, also if the file in the other folder is only a link to its file.
+    func unusedTasks(_ status: [TaskHooks: ToolSettingsFile.Connection], _ dataDirectory: URL) -> [TaskHooks] {
+        func path(_ hooks: TaskHooks) -> String { hooks.file.url.resolvingSymlinksInPath().path }
+        let shown = taskHooks(dataDirectory).map(path)
+        return status.filter { $0.value == .connected && !shown.contains(path($0.key)) }.map(\.key)
+    }
+}
+
+extension TaskTool {
+    /// An account in the folder that the tool uses if nobody names another one.
+    var usualAccount: Account { Account(provider: self == .claude ? .claude : .codex) }
+}
+
+extension TaskHooks {
+    var isUsual: Bool { file.folder == tool.usualAccount.folderURL }
+}
+
+extension SettingsState {
+    /// The tasks are connected, but only in another folder. So nothing comes from the desktop app.
+    func missesApp(_ hooks: TaskHooks) -> Bool {
+        hooks.isUsual && taskStatus[hooks] == .notConnected && taskStatus.contains { $0.key.tool == hooks.tool && $0.value == .connected }
     }
 }
 

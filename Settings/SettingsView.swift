@@ -265,6 +265,11 @@ struct TasksView: View {
         } label: {
             Text(hooks.tool.title)
             Text((hooks.file.url.path as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle)
+            if hooks.isUsual { Text("Used by the \(hooks.tool.app) app and by Terminal") }
+        }
+        if store.state.missesApp(hooks) {
+            Text("LimitBell does not see the tasks in the \(hooks.tool.app) app. If you want messages about them too, click **Connect** here.")
+                .font(.callout).foregroundStyle(.orange)
         }
         if isWaiting {
             Text("**One more step:** Codex runs new hooks only after you allow them. Close Codex and open it again. It says that hooks need review. Look at them, and trust the ones from LimitBell. In Terminal, you can also type **/\u{2060}hooks** in Codex.")

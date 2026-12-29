@@ -177,7 +177,7 @@ import ServiceManagement
         bridgeStatus[account.id] = nil
         preferences.accounts.removeAll { $0.id == account.id }
         if selectedAccount == account.id { selectedAccount = preferences.accounts.first?.id }
-        disconnectHiddenTasks()
+        disconnectUnusedTasks()
     }
 
     /// Another folder is another login, so the old numbers go.
@@ -186,7 +186,7 @@ import ServiceManagement
         clearUsage(account)
         problems[account.id] = nil
         change(account) { $0.folder = folder }
-        disconnectHiddenTasks()
+        disconnectUnusedTasks()
         refresh()
     }
 
@@ -498,7 +498,7 @@ import ServiceManagement
 
     // MARK: Tasks of Claude Code and Codex
 
-    /// For the login folders of all accounts, or for the usual one of each tool.
+    /// For the usual folder of each tool, and for the login folders of all accounts.
     var taskHooks: [TaskHooks] { preferences.taskHooks(dataDirectory) }
 
     var connectedTools: [TaskTool] { TaskTool.allCases.filter { tool in taskStatus.contains { $0.key.tool == tool && $0.value == .connected } } }
@@ -522,9 +522,8 @@ import ServiceManagement
         refresh()
     }
 
-    /// Settings shows only the folders of the accounts, so the user could not disconnect another one.
-    private func disconnectHiddenTasks() {
-        for (hooks, status) in taskStatus where status == .connected && !taskHooks.contains(hooks) { try? hooks.disconnect() }
+    private func disconnectUnusedTasks() {
+        for hooks in preferences.unusedTasks(taskStatus, dataDirectory) { try? hooks.disconnect() }
         refreshBridgeStatus()
     }
 

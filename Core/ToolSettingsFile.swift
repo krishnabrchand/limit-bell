@@ -7,6 +7,8 @@ nonisolated enum TaskTool: String, Codable, CaseIterable, Identifiable {
     /// For the texts of the alarms.
     var name: String { self == .claude ? "Claude" : "Codex" }
     var title: String { self == .claude ? "Claude Code" : "Codex" }
+    /// The desktop app that runs the tool too. It always uses the usual folder.
+    var app: String { self == .claude ? "Claude" : "ChatGPT" }
     /// The file with the hooks, in the login folder.
     var settingsFile: String { self == .claude ? "settings.json" : "hooks.json" }
 }

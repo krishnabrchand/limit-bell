@@ -10,18 +10,19 @@ enum SettingsCheck {
     /// When the first state has arrived.
     static func run(_ store: SettingsStore) {
         let file = URL(filePath: UserDefaults.standard.string(forKey: "file") ?? "/dev/null")
-        func open(_ page: some View) -> (NSView, NSWindow) {
-            let size = NSSize(width: 660, height: 500), host = NSHostingView(rootView: page.environment(store).frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
+        func open(_ page: some View, height: Double = 500) -> (NSView, NSWindow) {
+            let size = NSSize(width: 660, height: height), host = NSHostingView(rootView: page.environment(store).frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)))
             return (host, CheckTools.open(host, size))
         }
-        func draw(_ page: some View) {
-            let host = open(page).0
+        func draw(_ page: some View, height: Double = 500) {
+            let host = open(page, height: height).0
             RunLoop.main.run(until: .now + 1.1)
             CheckTools.save(host, file)
         }
         switch page {
         case "accounts": draw(AccountsView())
-        case "tasks": draw(TasksView())
+        // All of it, because the user can scroll and a picture cannot.
+        case "tasks": draw(TasksView(), height: 900)
         case "general": draw(GeneralView())
         default:
             let (host, window) = open(GeneralView())

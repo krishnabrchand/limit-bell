@@ -508,3 +508,92 @@ import Testing
         #expect((all["UserPromptSubmit"]?[0]["hooks"] as? [NSDictionary]) == [["type": "command", "command": "[ ! -r \(path) ] || exec /bin/zsh -f \(path) UserPromptSubmit", "async": true, "timeout": 10]])
     }
 }
+
+/// Which login folders Settings > Tasks shows, and which ones lose their connection. The usual folders are real, so nothing here connects them.
+@MainActor struct TaskFolderTests {
+    private let root = FileManager.default.temporaryDirectory.appending(path: "limitbell-folders-\(UUID().uuidString)")
+    private var data: URL { root.appending(path: "data") }
+
+    private func rows(_ p: Preferences) -> [String] { p.taskHooks(data).map { ($0.file.url.path as NSString).abbreviatingWithTildeInPath } }
+    private func hooks(_ tool: TaskTool, _ folder: String) -> TaskHooks {
+        TaskHooks(tool: tool, loginFolder: Account(provider: tool == .claude ? .claude : .codex, folder: folder).folderURL!, dataDirectory: data)
+    }
+    private func preferences(_ accounts: Account...) -> Preferences {
+        var p = Preferences()
+        p.accounts = accounts
+        return p
+    }
+
+    @Test func theUsualFoldersAreAlwaysThere() {
+        let usual = ["~/.claude/settings.json", "~/.codex/hooks.json"]
+        #expect(rows(preferences()) == usual)
+        #expect(rows(preferences(Account(provider: .gemini))) == usual)
+        #expect(rows(preferences(Account(provider: .claude), Account(provider: .codex), Account(provider: .chatGPT))) == usual)
+        // The usual one comes first, also if the account in it is not the first one. Each folder has one row.
+        let work = Account(provider: .claude, folder: "~/.claude-work"), codex = Account(provider: .codex, folder: "~/.codex-work")
+        #expect(rows(preferences(work)) == ["~/.claude/settings.json", "~/.claude-work/settings.json", "~/.codex/hooks.json"])
+        #expect(rows(preferences(work, Account(provider: .claude), codex, work)) == ["~/.claude/settings.json", "~/.claude-work/settings.json", "~/.codex/hooks.json", "~/.codex-work/hooks.json"])
+        #expect(preferences(work, codex).taskHooks(data).map(\.isUsual) == [true, false, true, false])
+    }
+
+    @Test(arguments: TaskTool.allCases) func theUsualFolderStaysConnected(_ tool: TaskTool) {
+        let provider = tool.usualAccount.provider, usual = hooks(tool, provider.defaultFolder!), work = hooks(tool, "~/.other-login")
+        var p = preferences(Account(provider: provider))
+        // The account moves away, and back.
+        p.accounts[0].folder = "~/.other-login"
+        #expect(p.unusedTasks([usual: .connected, work: .notConnected], data).isEmpty)
+        p.accounts[0].folder = nil
+        #expect(p.unusedTasks([usual: .connected, work: .connected], data) == [work])
+        // Two accounts, and one of them goes.
+        p.accounts.append(Account(provider: provider, folder: "~/.other-login"))
+        #expect(p.unusedTasks([usual: .connected, work: .connected], data).isEmpty)
+        p.accounts.removeFirst()
+        #expect(p.unusedTasks([usual: .connected, work: .connected], data).isEmpty)
+        // The last one goes.
+        p.accounts = []
+        #expect(p.unusedTasks([usual: .connected, work: .connected], data) == [work])
+        #expect(p.unusedTasks([usual: .connected, work: .notConnected], data).isEmpty)
+    }
+
+    /// With real files: only the hooks of LimitBell go, and a file that another login shares stays connected.
+    @Test func anUnusedFolderLosesOnlyItsOwnHooks() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fm = FileManager.default, first = hooks(.claude, root.path + "/first"), link = hooks(.claude, root.path + "/link")
+        for folder in [first, link].map(\.file.folder) { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data(#"{"model":"opus"}"#.utf8).write(to: first.file.url)
+        try fm.createSymbolicLink(at: link.file.url, withDestinationURL: first.file.url)
+        try first.connect()
+        var p = preferences(Account(provider: .claude, folder: root.path + "/first"), Account(provider: .claude, folder: root.path + "/link"))
+        func disconnect() throws {
+            let status = [first: first.status, link: link.status]
+            for hooks in p.unusedTasks(status, data) { try hooks.disconnect() }
+        }
+        p.accounts.removeLast()
+        try disconnect()
+        #expect(first.status == .connected)
+        p.accounts = []
+        try disconnect()
+        #expect(try first.status == .notConnected && first.file.read() as NSDictionary == ["model": "opus"])
+    }
+
+    /// Saved by 1.0.1: the only account has a second login folder, and the tasks are connected there.
+    @Test func settingsOfVersion101ShowTheGap() throws {
+        let saved = #"{"accounts":[{"fiveHourAlarm":{"isEnabled":true,"minutesBefore":15},"folder":"~\/.claude-work","id":"00000000-0000-0000-0000-000000000001","isAutomatic":true,"manual":{"fiveHourEnabled":false,"fiveHourReset":-63114076800,"hour":9,"minute":0,"weekday":2,"weeklyEnabled":false},"name":"Work","provider":"claude","showsInMenuBar":true,"weeklyAlarm":{"isEnabled":false,"minutesBefore":0}}],"allTasksNotice":"alarm","customAlarms":[],"eachTaskNotice":"off","menuBarStyle":"percent","ringUntilStopped":false,"snoozeMinutes":10,"soundName":"Ping","taskMinutes":2,"waitingNotice":"banner"}"#
+        let p = try JSONDecoder().decode(Preferences.self, from: Data(saved.utf8))
+        #expect(p.accounts.count == 1 && p.accounts[0].name == "Work" && p.accounts[0].fiveHourAlarm.isEnabled && p.waitingNotice == .banner)
+        let all = p.taskHooks(data), usual = all[0], work = all[1], codex = all[2]
+        #expect(rows(p) == ["~/.claude/settings.json", "~/.claude-work/settings.json", "~/.codex/hooks.json"])
+        var state = SettingsState(preferences: p, dataDirectory: data)
+        func gaps(_ status: ToolSettingsFile.Connection...) -> [Bool] {
+            state.taskStatus = Dictionary(uniqueKeysWithValues: zip(all, status))
+            return all.map(state.missesApp)
+        }
+        #expect(p.unusedTasks([usual: .notConnected, work: .connected, codex: .notConnected], data).isEmpty)
+        #expect(gaps(.notConnected, .connected, .notConnected) == [true, false, false])
+        // Nothing to say if all is connected, if nothing is, or if the tool has no usual folder.
+        #expect(gaps(.connected, .connected, .notConnected) == [false, false, false])
+        #expect(gaps(.connected, .notConnected, .notConnected) == [false, false, false])
+        #expect(gaps(.notConnected, .notConnected, .connected) == [false, false, false])
+        #expect(gaps(.folderMissing, .connected, .notConnected) == [false, false, false])
+    }
+}
