@@ -2,51 +2,52 @@
 
 LimitBell is a Mac menu bar app. `README.md` is the guide for users and developers. This repository is **public**.
 
-## Every push: ask about a release
+## Every push is also a release
 
-People get the app from the [releases page](https://github.com/krishnabrchand/limit-bell/releases/latest). A push updates only the code there, not the app. So a push of new app code should come with a new build.
+People get the app from the [releases page](https://github.com/krishnabrchand/limit-bell/releases/latest). A push alone updates only the code there, not the app.
 
 1. Push only when the user asks for it.
-2. **With every push, ask the user: "Also publish a new release with the new build?"** Ask before you push, in the same question if you ask about the push anyway. Never skip the question, and never publish without a yes in this conversation. A yes to an earlier release does not count.
-   - Has something in `Core/`, `LimitBell/`, `Settings/` or `LimitBell.xcodeproj/` changed since the last release tag? Then recommend the release, and suggest the version number.
-   - Have only texts or pictures changed? Say that the app is the same, and recommend no release.
-3. If the answer is yes, do the steps below. If it is no, only push, and tell the user that the download is still the old version.
+2. **With every push, also publish a new release with a new build. Do not ask about it:** the request to push is the permission for both. This is also true if only texts or pictures have changed.
+3. The app is published as a **DMG**, never as a zip.
+4. If a test or a check below fails, do not push and do not publish. Tell the user what is wrong.
+5. Afterwards, tell the user the new version, what is in it, and the link.
 
-## Publish a release
+## Push and publish: the steps
 
-1. **Version.** Compare with `gh release list`. Small fixes: 1.0 to 1.0.1. New features: 1.0 to 1.1. Change `MARKETING_VERSION` and raise `CURRENT_PROJECT_VERSION` by one, each in both places in `LimitBell.xcodeproj/project.pbxproj`. Change the version in "Make the zip" in `README.md`. Never use a version or tag twice, and never replace the file of a published release.
-2. **Test.** All tests must pass. Do not publish if one fails.
+1. **Version.** Compare with `gh release list`. Texts and small fixes: 1.0 to 1.0.1. New features: 1.0 to 1.1. Change `MARKETING_VERSION` and raise `CURRENT_PROJECT_VERSION` by one, each in both places in `LimitBell.xcodeproj/project.pbxproj`. Change the version in "Make the DMG" in `README.md` too. Never use a version or tag twice, and never replace the file of a published release.
+2. **Test.** All tests must pass:
 
    ```bash
    xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
    ```
 
-3. **Commit and push**, so that the tag names exactly the code of the build. `git status` must be clean.
+3. **Commit**, but do not push yet. `git status` must be clean, so that the build is exactly this commit.
 4. **Build** for Apple silicon and Intel:
 
    ```bash
    xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -configuration Release -derivedDataPath build/Release ONLY_ACTIVE_ARCH=NO build
    ```
 
-5. **Zip.** The name must be `LimitBell.zip`, because links use it.
+5. **Make the DMG.** It has the app and a shortcut to Applications. The name must be `LimitBell.dmg`, because links use it. `mktemp` gives a new, empty folder each time:
 
    ```bash
-   ditto -c -k --norsrc --noextattr --keepParent build/Release/Build/Products/Release/LimitBell.app build/LimitBell.zip
+   folder=$(mktemp -d) && ditto --norsrc --noextattr build/Release/Build/Products/Release/LimitBell.app "$folder/LimitBell.app" && ln -s /Applications "$folder/Applications" && hdiutil create -volname LimitBell -srcfolder "$folder" -fs HFS+ -format UDZO -ov build/LimitBell.dmg
    ```
 
-6. **Check** the unpacked zip in a new folder:
+6. **Check the DMG.** `hdiutil verify` passes. Open it with `hdiutil attach -nobrowse -readonly -mountpoint <empty folder>`, check the app inside, and close it with `hdiutil detach`:
    - `codesign --verify --deep --strict` passes.
    - `lipo -archs` shows `x86_64 arm64` for both programs in `Contents/MacOS`.
    - The version in `Contents/Info.plist` is the new one.
    - No personal data: search all files of the app for the user's name, company and home folder.
-7. **Publish**, with short notes in plain words: what is new, how to install, and that settings and alarms stay.
+7. **Push**, and check that GitHub has the same commit.
+8. **Publish**, with short notes in plain words: what is new, how to install, and that settings and alarms stay.
 
    ```bash
-   gh release create v<version> build/LimitBell.zip --target "$(git rev-parse HEAD)" --title "LimitBell <version>" --notes-file <file>
+   gh release create v<version> build/LimitBell.dmg --target "$(git rev-parse HEAD)" --title "LimitBell <version>" --notes-file <file>
    ```
 
-8. **Check the result.** Download `https://github.com/krishnabrchand/limit-bell/releases/latest/download/LimitBell.zip` and compare its `shasum -a 256` with your zip.
-9. Tell the user the link and the version. Offer to install the same build in Applications, if it is not there yet.
+9. **Check the result.** Download `https://github.com/krishnabrchand/limit-bell/releases/latest/download/LimitBell.dmg` and compare its `shasum -a 256` with your DMG.
+10. Offer to install the same build in Applications, if it is not there yet.
 
 ## Always
 

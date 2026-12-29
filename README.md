@@ -4,7 +4,7 @@ LimitBell is a small Mac app that shows how much of your AI plan you have used. 
 
 <img src="docs/images/panel-one-account.png" alt="The LimitBell panel with one Claude account: two usage bars, reset times, and alarms" width="340">
 
-**[Download LimitBell](https://github.com/krishnabrchand/limit-bell/releases/latest)** (on that page, click `LimitBell.zip`). The first time you open it, macOS shows a warning. See [Install from a zip file](#install-from-a-zip-file).
+**[Download LimitBell](https://github.com/krishnabrchand/limit-bell/releases/latest)** (on that page, click `LimitBell.dmg`). The first time you open it, macOS shows a warning. See [Install LimitBell](#install-limitbell).
 
 ## Contents
 
@@ -126,13 +126,13 @@ A *command-line tool* is a program that you use in Terminal. [Section 6](#6-firs
 
 ## 5. Install, update and uninstall
 
-### Install from a zip file
+### Install LimitBell
 
-Get the newest `LimitBell.zip` from the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). If someone sent you the zip, only open it if you know and trust that person.
+Get the newest `LimitBell.dmg` from the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). If someone sent you the file, only open it if you know and trust that person.
 
-1. Double-click `LimitBell.zip`. The app **LimitBell** appears next to it. Safari can do this by itself. If you see the app **LimitBell** in your Downloads folder, go to step 2.
-2. Drag **LimitBell** into your **Applications** folder.
-3. Double-click **LimitBell**. The first time, macOS stops it and shows a warning, because the app is not registered with Apple. This is expected.
+1. Double-click `LimitBell.dmg`. A window opens with **LimitBell** and a shortcut to **Applications**.
+2. In this window, drag **LimitBell** onto **Applications**. Then close the window. In the sidebar of Finder, click the eject button next to **LimitBell**. You can now delete `LimitBell.dmg`.
+3. Open your **Applications** folder and double-click **LimitBell**. The first time, macOS stops it and shows a warning, because the app is not registered with Apple. This is expected.
 4. In the warning, click **Done**. Do **not** click **Move to Trash**. (An older macOS can show **Cancel** instead of **Done**.)
 5. Open **System Settings > Privacy & Security** and scroll down to **Security**.
 6. Next to the message about LimitBell, click **Open Anyway**. You see this button for about one hour after step 3. If it is gone, do step 3 again.
@@ -162,12 +162,12 @@ Always use the copy in Applications. The copy in the build folder uses the same 
 
 ### Update
 
-LimitBell does not update itself, and it does not tell you about new versions. The newest one is always on the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). When you have the new zip:
+LimitBell does not update itself, and it does not tell you about new versions. The newest one is always on the [download page](https://github.com/krishnabrchand/limit-bell/releases/latest). When you have the new file:
 
 1. Click the bell, then the power button, to quit LimitBell.
-2. Double-click the new zip.
-3. Drag the new **LimitBell** into **Applications** and choose **Replace**.
-4. Open it. Do the **Open Anyway** steps again if macOS asks.
+2. Double-click the new `LimitBell.dmg`.
+3. In the window that opens, drag **LimitBell** onto **Applications** and choose **Replace**.
+4. Open **LimitBell** from **Applications**, not from this window. Do the **Open Anyway** steps again if macOS asks.
 
 Your accounts, times and alarms stay.
 
@@ -852,7 +852,7 @@ LimitBell does not send them to anyone.
 - **Notifications may not work.** This version is not signed with an Apple developer account. In a test, macOS refused notifications for it. Alarms then open a LimitBell window, and ring only while the app is running. A proper signature probably fixes this, but that is not confirmed.
 - **Banners are drawn by LimitBell.** This has the same reason. If macOS permits notifications one day, LimitBell uses them by itself, and you do not have to change a setting.
 - **A sleeping Mac does not ring.** If notifications are off and an alarm is more than one hour late, it does not ring. The panel shows it as **Missed**.
-- **macOS blocks a downloaded copy the first time.** See [Install from a zip file](#install-from-a-zip-file).
+- **macOS blocks a downloaded copy the first time.** See [Install LimitBell](#install-limitbell).
 - **There is no automatic update.** You replace the app yourself.
 - **The backup for Claude does not work for every plan.** See [the Claude status line](#optional-the-claude-status-line).
 - **Tasks can be missed.** A task that sends no news for 12 hours does not count any more. If Claude Code or Codex is stopped by force, you get no message about its task.
@@ -891,23 +891,23 @@ xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build
 
 There are 140 tests in 18 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
-### Make the zip
+### Make the DMG
 
-1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0) in the build settings.
+1. If the app has changed, give it a new version: change `MARKETING_VERSION` (now 1.0.1) in the build settings.
 2. Build the finished app, as shown above.
-3. Make the zip:
+3. Make the DMG. It has the app and a shortcut to Applications:
 
    ```bash
-   ditto -c -k --keepParent build/Release/Build/Products/Release/LimitBell.app ~/Desktop/LimitBell.zip
+   folder=$(mktemp -d) && ditto --norsrc --noextattr build/Release/Build/Products/Release/LimitBell.app "$folder/LimitBell.app" && ln -s /Applications "$folder/Applications" && hdiutil create -volname LimitBell -srcfolder "$folder" -fs HFS+ -format UDZO -ov build/LimitBell.dmg
    ```
 
-4. Publish it as a release on GitHub, with the version as the tag. The file name must stay `LimitBell.zip`:
+4. Publish it as a release on GitHub, with the version as the tag. The file name must stay `LimitBell.dmg`:
 
    ```bash
-   gh release create v1.1 ~/Desktop/LimitBell.zip --title "LimitBell 1.1" --generate-notes
+   gh release create v1.1 build/LimitBell.dmg --title "LimitBell 1.1" --generate-notes
    ```
 
-   If you send the zip yourself instead, send this guide too, because the zip contains only the app. See the next part.
+   If you send the DMG yourself instead, send this guide too, because the DMG contains only the app. See the next part.
 
 ### Share this guide
 
@@ -1022,6 +1022,6 @@ To try notifications with a real signature, select the LimitBell target in Xcode
 2. Add the **Hardened Runtime** capability. Apple requires it, and this project does not have it yet.
 3. In Xcode, choose **Product > Archive**.
 4. In the window that opens, click **Distribute App** and choose **Direct Distribution**.
-5. When Apple has finished, export the app and make the zip from the exported app.
+5. When Apple has finished, export the app and make the DMG from the exported app.
 
 Apple describes the details in [Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
