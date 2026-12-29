@@ -95,11 +95,14 @@ struct Account: Codable, Equatable, Identifiable {
     }
 
     /// The data folder of a desktop app looks like a login folder, but its login cannot be read.
-    static func folderProblem(_ folder: URL) -> String? {
+    /// The ChatGPT app has such a folder too, but it uses the same login folder as the Codex tool.
+    func problem(of folder: URL) -> String? {
         let isDesktopApp = ["Local Storage", "GPUCache"].allSatisfy {
             FileManager.default.fileExists(atPath: folder.appending(path: $0).path)
         }
-        return isDesktopApp ? "“\(folder.lastPathComponent)” is the data folder of a desktop app, not of a command-line login. Use the default folder, or one that you made in a terminal." : nil
+        guard isDesktopApp, let usual = provider.defaultFolder else { return nil }
+        return "“\(folder.lastPathComponent)” is the data folder of a desktop app. LimitBell cannot read a login there. The right folder is \(usual)" + (provider == .claude
+            ? ", the login of Claude Code. The Claude app alone is not enough." : ", also if you use only the ChatGPT app.")
     }
 
     subscript(alarm kind: LimitKind) -> ResetAlarm {

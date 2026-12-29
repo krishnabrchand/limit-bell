@@ -18,8 +18,10 @@ final class SettingsWindow {
     func open(arguments: [String] = []) {
         openings += 1
         guard line == nil else { return send() }
+        // `Process` ends LimitBell if it gets no program at all.
+        guard let program = Bundle.main.url(forAuxiliaryExecutable: "LimitBellSettings") else { return NSSound.beep() }
         let process = Process(), input = Pipe(), output = Pipe()
-        process.executableURL = Bundle.main.url(forAuxiliaryExecutable: "LimitBellSettings")
+        process.executableURL = program
         process.arguments = arguments
         (process.standardInput, process.standardOutput) = (input, output)
         do { try process.run() } catch { return NSSound.beep() }

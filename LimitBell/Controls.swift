@@ -451,6 +451,7 @@ final class NumberField: Part {
     }
 
     override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityEnabled() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .textField }
     override func accessibilityLabel() -> String? { name }
     override func accessibilityValue() -> Any? { text }
@@ -509,6 +510,7 @@ final class Stepper: Part {
     }
 
     override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityEnabled() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .incrementor }
     override func accessibilityLabel() -> String? { name }
     override func accessibilityValue() -> Any? { value }

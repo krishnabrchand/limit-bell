@@ -58,5 +58,5 @@ struct ToolSettingsFile: Hashable, Codable {
 
 extension String {
     /// As one word for a shell.
-    var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+    nonisolated var shellQuoted: String { "'" + replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
 }

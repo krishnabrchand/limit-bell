@@ -5,17 +5,17 @@ import Observation
 @Observable final class SettingsStore {
     private(set) var state = SettingsState(dataDirectory: URL(filePath: "/"))
     @ObservationIgnored var send: (SettingsChange) -> Void = { _ in }
-    /// Another account is selected.
-    @ObservationIgnored var onSelect: () -> Void = {}
+    /// LimitBell wants another page, for example because the user has added an account in the panel.
+    @ObservationIgnored var onPage: (Int) -> Void = { _ in }
     @ObservationIgnored private var sent = 0
 
     func receive(_ new: SettingsState) {
         var new = new
         // LimitBell does not know the newest changes yet, for example the last letters of a name.
-        if new.answered < sent { (new.preferences, new.selectedAccount) = (state.preferences, state.selectedAccount) }
-        let isSelected = new.selectedAccount != state.selectedAccount
+        if new.answered < sent { (new.preferences, new.selectedAccount, new.page) = (state.preferences, state.selectedAccount, state.page) }
+        let isOtherPage = new.page != state.page
         if new != state { state = new }
-        if isSelected { onSelect() }
+        if isOtherPage { onPage(new.page) }
     }
 
     private func tell(_ change: SettingsChange) {
@@ -38,9 +38,13 @@ import Observation
         set {
             guard newValue != state.selectedAccount else { return }
             state.selectedAccount = newValue
-            onSelect()
             tell(SettingsChange(kind: .select, account: newValue))
         }
+    }
+    func show(page: Int) {
+        guard page != state.page else { return }
+        state.page = page
+        tell(SettingsChange(kind: .page, page: page))
     }
     func change(_ account: Account, _ body: (inout Account) -> Void) {
         guard let i = preferences.accounts.firstIndex(where: { $0.id == account.id }) else { return }

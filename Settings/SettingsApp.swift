@@ -50,7 +50,9 @@ import SwiftUI
             // The name that earlier versions used, so the window opens where the user has left it.
             if !window.setFrameUsingName("com_apple_SwiftUI_Settings_window") { window.center() }
             window.setFrameAutosaveName("com_apple_SwiftUI_Settings_window")
-            store.onSelect = { tabs.selectedTabViewItemIndex = 0 }
+            tabs.selectedTabViewItemIndex = store.state.page
+            tabs.onPage = { [store] in store.show(page: $0) }
+            store.onPage = { tabs.selectedTabViewItemIndex = $0 }
             self.window = window
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -93,9 +95,11 @@ import SwiftUI
 
     /// The window has the title of the tab.
     private final class Tabs: NSTabViewController {
+        var onPage: (Int) -> Void = { _ in }
         override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
             super.tabView(tabView, didSelect: tabViewItem)
             view.window?.title = tabViewItem?.label ?? "Settings"
+            onPage(selectedTabViewItemIndex)
         }
         override func viewWillAppear() {
             super.viewWillAppear()

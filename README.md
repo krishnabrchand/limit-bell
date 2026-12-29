@@ -296,7 +296,7 @@ If you already have a status line, it keeps working and looks the same. If you d
 
 ## 7. Everyday use
 
-To open Settings, click the bell and then the gear. Settings has two pages: **Accounts** and **General**. You change the page with the two buttons at the top of the Settings window. The pictures in this guide do not show these buttons.
+To open Settings, click the bell and then the gear. Settings has three pages: **Accounts**, **Tasks** and **General**. You change the page with the three buttons at the top of the Settings window. While LimitBell is running, Settings opens on the page that you used last. The pictures in this guide do not show these buttons.
 
 ### Set a reset time yourself
 
@@ -569,12 +569,101 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 CODEX_HOME=~/.codex-work codex
 ```
 
+### Change the default account
+
+The *default account* is the one in the normal folder: `~/.claude` for Claude Code, and `~/.codex` for Codex. The commands `claude` and `codex` use it when you do not name a folder.
+
+This example starts with a work account in the normal folder. You want your private account there instead. In LimitBell the two accounts are called **Work** and **Private**.
+
+**The app and the tool can have different accounts.** The Claude desktop app has its own sign-in. Claude Code in Terminal has another one, in `~/.claude`, and LimitBell reads that one. The limits count for each account. So if you use the same account in the app and in Terminal, both use up the same limits. For the ChatGPT app this is different. See [Codex and ChatGPT](#codex-and-chatgpt-change-the-default).
+
+#### Claude: change the default
+
+Do the steps in this order. If you choose the new folder for Work before you add Private, no account uses `~/.claude` any more, and LimitBell disconnects the [tasks](#know-when-claude-and-codex-tasks-are-done) there.
+
+1. Sign in with your **work** account in a new folder:
+
+   ```bash
+   CLAUDE_CONFIG_DIR=~/.claude-work claude auth login
+   ```
+
+2. In LimitBell, click the bell, then **Add account > Claude**. Type the name **Private**. Do not change its folder. LimitBell now says that another account **already uses this login**. This is normal for the moment.
+3. In **Settings > Accounts**, select your work account. Next to **Account folder**, click **Choose…** and select `.claude-work` in your home folder. Until you finish the next step, Private shows the numbers of the work account.
+4. Sign in with your **private** account in the normal folder:
+
+   ```bash
+   claude auth login
+   ```
+
+   If your browser opens with the wrong account, change the account there, or open the link in a private window. If Claude Code says that you are already signed in, sign out first with `claude auth logout`, and then sign in.
+5. Check both folders:
+
+   ```bash
+   claude auth status
+   ```
+
+   ```bash
+   CLAUDE_CONFIG_DIR=~/.claude-work claude auth status
+   ```
+
+   The answer shows if you are signed in (`loggedIn`), the account (`email`), and the folder (`configDirectory`). If you do not see an email address, see [Which account is it?](#which-account-is-it).
+6. In **Settings > Accounts**, select Private and click **Clear saved usage**. This removes the old numbers of the work account. If you want Private in the menu bar, turn on **Show in the menu bar**.
+
+#### Codex and ChatGPT: change the default
+
+The steps are the same, with `~/.codex` and `~/.codex-work`. The new folder must be there before you sign in, so the first command makes it.
+
+**Something is different here: the ChatGPT app uses the folder `~/.codex` too.** So a new default account should also change the account in the app. And if you sign in to the app with another account, `~/.codex` should change too. The files of the app show this (version 26.1209), but it was not tested with two real accounts.
+
+If you have only the ChatGPT app, write `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex` instead of `codex` in each command.
+
+1. Sign in with your **work** account in a new folder:
+
+   ```bash
+   mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login
+   ```
+
+2. In LimitBell, click the bell, then **Add account > Codex** (or **ChatGPT**, if your work account is a ChatGPT account there). Type the name **Private**. Do not change its folder.
+3. In **Settings > Accounts**, select your work account and choose `.codex-work` as its **Account folder**. If you have a Codex and a ChatGPT account for work, do this for both.
+4. Sign in with your **private** account in the normal folder:
+
+   ```bash
+   codex login
+   ```
+
+   If your browser opens with the wrong account, change the account there. If it does not work, sign out first with `codex logout`, and then sign in.
+5. Check both folders:
+
+   ```bash
+   codex login status
+   ```
+
+   ```bash
+   CODEX_HOME=~/.codex-work codex login status
+   ```
+
+   This shows only **Logged in using ChatGPT** or **Not logged in**. It does not name the account. See [Which account is it?](#which-account-is-it).
+6. In **Settings > Accounts**, select Private and click **Clear saved usage**. If you want Private in the menu bar, turn on **Show in the menu bar**.
+
+#### Which account is it?
+
+Compare the numbers. LimitBell shows the plan, the percentages and the reset times of each account. Open the usage page of the provider in your browser, signed in with the account that you want to check. If the plan and the reset times are the same as in LimitBell, it is this account.
+
+#### What changes
+
+- **The command without a folder** now uses the private account. For the work account, write the folder each time. See [Step 3](#step-3-use-the-right-login-when-you-work).
+- **Your own settings stay in the normal folder.** For example, your rules, settings and earlier conversations stay in `~/.claude` or `~/.codex`. The new work folder starts without them.
+- **The alarms of the work account stay.** LimitBell reads its numbers again from the new folder.
+- **Tasks:** they stay connected in the normal folder. For the work folder, open **Settings > Tasks** and click **Connect** in its own row. For Codex, you also have to [allow the hooks](#allow-the-hooks-in-codex) again, because Codex keeps this for each folder.
+- **Status line:** if you connected the optional [status line](#optional-the-claude-status-line) of Claude Code, LimitBell disconnects it in step 3. Click **Connect** again for each account.
+
 ### Common mistakes
 
 | Mistake | What happens | What to do |
 | --- | --- | --- |
 | Two accounts of one provider use the same folder | Only the first account in the list shows numbers. The other card says that it has no login of its own | Do steps 1 and 2 above |
-| You choose the data folder of a desktop app, such as the Claude app | LimitBell says **This folder does not work** | Choose a folder that you made in Terminal |
+| You choose the data folder of a desktop app, such as the Claude or ChatGPT app | LimitBell says **This folder does not work** and keeps the old folder | You do not have to choose a folder for your first login. For a second one, choose the folder that you made in Terminal |
+| You choose a new folder for the only account in the normal folder | LimitBell disconnects the tasks of the normal folder | Add the other account first. See [Change the default account](#change-the-default-account). If it has happened, click **Connect** in **Settings > Tasks** |
 | You sign in with another account in the same folder | The card can show numbers of the old account for a while | Click **Clear saved usage** in **Settings > Accounts**. This also stops the [usage alarms](#add-a-usage-alarm) of the old account |
 
 A Codex account and a ChatGPT account can use the same folder. They then show the same numbers. If you click **Clear saved usage**, do it for both.
@@ -607,17 +696,20 @@ You can also choose it yourself in **Settings > Accounts > Limits on this plan**
 | --- | --- |
 | **Asking Claude Code…** or **Asking Codex…** | LimitBell waits for the first answer. This can take up to 30 seconds |
 | **Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.** | Install Claude Code. See [Claude](#claude). If it is installed, see [The tool is installed, but LimitBell does not find it](#the-tool-is-installed-but-limitbell-does-not-find-it). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
-| **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the main Applications folder. See [Codex](#codex). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
-| **Claude Code is not signed in with a Claude plan for this folder. Run “claude” in a terminal and sign in.** | Run `claude` in Terminal, type `/login`, and sign in with the account that has your plan. A login with an API key (a key for programmers, paid by use) has no plan limits. For a second account, use the command with its folder. See [section 8](#8-several-accounts-at-one-provider) |
-| **Claude reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again by itself, or when you open the panel |
-| **Codex reported no limits for this account.** | Codex answered without limits. Check that you signed in with your ChatGPT account. If your plan has no limits, choose **No limits** in **Settings > Accounts** |
-| **Claude Code did not answer. Update Claude Code and make sure that you are signed in.** (or the same with **Codex**) | The tool stopped, or needed more than 30 seconds. Update the tool, sign in, and try again |
-| **Claude Code stopped before it answered.** (or **Codex**) | The tool closed too early. Start it once in Terminal to see if it shows an error, then update it |
-| **Claude Code sent an answer that LimitBell does not understand.** (or **Codex**) | The tool has probably changed. Look for a new version of LimitBell. Until then, you can [set the times yourself](#i-cannot-find-adjust). For Claude, you can also connect the [status line](#optional-the-claude-status-line) |
+| **Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.** | Install one of them. The ChatGPT app must be in the Applications folder. See [Codex](#codex). To set the times yourself, see [I cannot find Adjust](#i-cannot-find-adjust) |
+| **Claude Code … is not signed in with a Claude plan. Open Terminal, type this command and sign in: …** | Copy the command from the message and run it in Terminal. If Claude Code does not ask you to sign in, type `/login`. Use the account that has your plan. A login with an API key (a key for programmers, paid by use) has no plan limits. For a second account, the command also names its folder. See [section 8](#8-several-accounts-at-one-provider) |
+| **Codex … is not signed in with a ChatGPT account. Open Terminal, type this command and sign in: …** | Copy the command from the message and run it in Terminal. Your browser opens for the sign-in. A login with an API key has no plan limits. For a second account, the command also names its folder |
+| **Claude Code … reported no limits just now. LimitBell will try again.** | You are signed in, but no numbers came. Wait. LimitBell asks again by itself, or when you open the panel |
+| **Codex … reported no limits for this account.** | Codex answered without limits. Check that you signed in with your ChatGPT account. If your plan has no limits, choose **No limits** in **Settings > Accounts** |
+| **Codex … is too old for LimitBell. Update Codex.** (or **Claude Code**) | This version cannot tell its limits yet. Update it. See [Update the tool](#update-the-tool) |
+| **Codex … needs Node.js, and LimitBell did not find it. …** (or **Claude Code**) | You installed the tool with npm. It needs the program Node.js, and that is not in one of the usual places. The easiest way is to install the ChatGPT app for Codex, or to install Claude Code with [Anthropic's installer](https://code.claude.com/docs/en/setup) |
+| **Codex … did not answer within … seconds. Check your internet connection. If that is fine, update Codex.** (or **Claude Code**) | LimitBell asks again by itself. If it stays, start the tool once in Terminal to see if it works |
+| **Codex … stopped: …** (or **Claude Code**) | The text after the colon comes from the tool. Often the installation is damaged. Update it, or install it again. See [Update the tool](#update-the-tool) |
+| **Codex … answered: …** (or **Claude Code**) | The tool works, but it could not get the limits. The text after the colon comes from the tool, for example about the internet connection. LimitBell tries again |
+| **Codex … sent an answer that LimitBell does not understand.** (or **Claude Code**) | The tool has probably changed. Look for a new version of LimitBell. Until then, you can [set the times yourself](#i-cannot-find-adjust). For Claude, you can also connect the [status line](#optional-the-claude-status-line) |
 | **If this stays, you can set the times yourself. First turn off “Read usage automatically” in Settings > Accounts.** | The last numbers are more than a day old, and the message above it tells why. Fix that problem, or see [I cannot find Adjust](#i-cannot-find-adjust) |
-| **Claude Code: …** or **Codex: …** and a text | The text after the colon comes from the tool itself. It often says that you must sign in |
 | **The folder … does not exist.** | The login folder is missing. Sign in again to make it, or choose another folder in **Settings > Accounts** |
-| **“…” is the data folder of a desktop app, not of a command-line login. Use the default folder, or one that you made in a terminal.** | Click **Default** in **Settings > Accounts**, or choose the right folder. See [section 8](#8-several-accounts-at-one-provider) |
+| **“…” is the data folder of a desktop app. LimitBell cannot read a login there. The right folder is …** | Click **Default** in **Settings > Accounts**. For Codex and ChatGPT, the right folder is `~/.codex`, also if you use only the ChatGPT app |
 | **This account has no login of its own yet. It would only repeat the numbers of “…”.** | Two accounts use the same folder. Click **Set up login…** and follow [section 8](#8-several-accounts-at-one-provider). If this plan has no limits, click **Plan has no limits** |
 | **No limits on this plan.** | You chose **No limits** for this account |
 | **This plan reports no limits.** | The tool answered, and your plan has no limits to show |
@@ -625,7 +717,23 @@ You can also choose it yourself in **Settings > Accounts > Limits on this plan**
 | **Claude Code's settings.json is not valid JSON. LimitBell did not change it.** | This can come after you click **Connect** or **Disconnect**. The settings file of Claude Code has an error in its text. Correct the file, or ask someone technical |
 | **Add an account to see its limits.** | You removed all accounts. Click **Add account** |
 
+At **…** after the name of the tool, you see its version and its place on your Mac. If you have several copies of a tool, LimitBell tries them one after the other and keeps the one that works. The message is then about the copy that came closest.
+
+LimitBell hides everything in the text of a tool that looks like a password, a key or an email address.
+
 If you see another message, it comes from macOS. Start the tool once in Terminal to check that it works.
+
+### Update the tool
+
+Use the way in which you installed it. If you do not know, look at the place in the message.
+
+| Place | What to do |
+| --- | --- |
+| `/Applications/ChatGPT.app/…` | Open the ChatGPT app and update it |
+| `/opt/homebrew/bin/…` or `/usr/local/bin/…` | Run `brew upgrade codex` or `brew upgrade claude-code`. If Homebrew does not know it, you installed it with npm |
+| `~/.local/bin/claude` | Run `claude update` |
+| `~/.local/bin/codex` | Install it again with [OpenAI's guide](https://learn.chatgpt.com/docs/codex/cli) |
+| A folder with `npm`, `nvm`, `fnm`, `asdf`, `mise` or `node` in its name | Run `npm install -g @openai/codex@latest` or `npm install -g @anthropic-ai/claude-code@latest` |
 
 ### Messages about reset times
 
@@ -650,7 +758,7 @@ If you see another message, it comes from macOS. Start the tool once in Terminal
 | Message | What it means and what to do |
 | --- | --- |
 | **“…” already uses this login. To add another one, run this in a terminal…** | Another account uses this folder. This is normal for a new second account, until you choose its own folder. Copy the command below the message, run it in Terminal, sign in, and choose the new folder |
-| **This folder does not work** | You chose the data folder of a desktop app. Choose a folder that you made in Terminal |
+| **This folder does not work** | You chose the data folder of a desktop app. LimitBell keeps the old folder, and the message names it. For Codex and ChatGPT, `~/.codex` is right, also if you use only the ChatGPT app. For a second login, choose the folder that you made in Terminal |
 | Status line: **Not connected** | Normal. The status line is optional |
 | Status line: **Connected** | The status line is set up. If your plan supports it, new numbers also come after each reply in Terminal |
 | Status line: **Folder not found** | The login folder does not exist. Sign in first, or choose another folder |
@@ -700,7 +808,14 @@ which claude
 which codex
 ```
 
-LimitBell looks in these folders for both tools: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.npm-global/bin`, `~/.bun/bin` and `~/.volta/bin`. It also looks in `~/.claude/local` for Claude Code, and inside the ChatGPT app for Codex. If your tool is somewhere else, install it again with the normal installer of the provider.
+LimitBell looks in these places for both tools:
+
+- `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`
+- the folders of npm, bun, Volta, pnpm, Yarn, nvm, fnm, asdf, nodenv, n and mise in your home folder, if you did not move them
+- for Claude Code also `~/.claude/local`
+- for Codex also the folder of OpenAI's installer in `~/.codex`, and the ChatGPT app or a Codex app in one of the two Applications folders
+
+If your tool is somewhere else, install it again with the normal installer of the provider.
 
 ### Questions
 
@@ -772,7 +887,7 @@ The app is then `build/Release/Build/Products/Release/LimitBell.app`. It runs on
 xcodebuild -project LimitBell.xcodeproj -scheme LimitBell -derivedDataPath build/Tests test
 ```
 
-There are 133 tests in 17 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
+There are 140 tests in 18 groups. They use small stand-in scripts and temporary folders, never your real tools or settings.
 
 ### Make the zip
 
@@ -811,9 +926,11 @@ Xcode finds new files in these folders by itself.
 | `UsageAlarms.swift` | Usage alarms: the percentages, how far the usage has come in this period, and when an alarm rings |
 | `ActiveAlarms.swift` | The alarms that ring now, the snoozed and missed ones, and what Stop and Snooze do |
 | `ToolSchedule.swift` | When to ask a tool again, also after failures, and when to show the message |
-| `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Stops it after 30 seconds |
-| `ClaudeReader.swift` | Finds Claude Code and sends the `get_usage` request. Runs without hooks, MCP servers and skills, and saves no session |
-| `CodexReader.swift` | Finds Codex and sends `account/rateLimits/read` to `codex app-server` |
+| `ToolProcess.swift` | Runs a command-line tool and exchanges lines of JSON with it. Finds out why it failed |
+| `ToolPlaces.swift` | Where the tools and Node.js can be. LimitBell never starts your shell to find them |
+| `ToolTurns.swift` | Asks several copies of a tool one after the other, remembers the one that works, and writes the message. All together have 30 seconds |
+| `ClaudeReader.swift` | Sends the `get_usage` request to Claude Code. Runs without hooks, MCP servers and skills, and saves no session |
+| `CodexReader.swift` | Sends `account/rateLimits/read` to `codex app-server` |
 | `StatusLineBridge.swift` | Connects and disconnects the Claude Code status line. Contains the script for it |
 | `TaskHooks.swift` | Adds the hooks for the tasks of Claude Code and Codex and removes them. Contains the scripts for them. Codex asks the user again if a hook changes, so its commands and their order must stay the same |
 | `ToolSettingsFile.swift` | Reads and writes the `settings.json` of Claude Code and the `hooks.json` of Codex, with a backup |

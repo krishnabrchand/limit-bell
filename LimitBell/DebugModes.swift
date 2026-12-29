@@ -11,22 +11,18 @@ enum DebugModes {
         }
         if let file = UserDefaults.standard.string(forKey: "toolCheck") {
             Task {
-                func describe(_ name: String, _ read: () async throws -> UsageSnapshot?) async -> String {
+                func describe(_ name: String, _ read: () async throws -> UsageSnapshot) async -> String {
                     do {
-                        guard let usage = try await read() else { return "\(name): tool not found" }
+                        let usage = try await read()
                         return "\(name) \(usage.plan ?? "?"): " + LimitKind.allCases.map { kind in
                             "\(kind.shortTitle) \(usage[kind].map { "\($0.usedPercentage)% resets \($0.resetsAt?.formatted() ?? "not started")" } ?? "none")"
                         }.joined(separator: ", ")
                     } catch { return "\(name): \(error.localizedDescription)" }
                 }
                 async let claude = describe("Claude") {
-                    guard let tool = ClaudeReader.findTool() else { return nil }
-                    return try await ClaudeReader.read(tool: tool, configDirectory: nil, workDirectory: .temporaryDirectory.appending(path: "limitbell-work"))
+                    try await ClaudeReader.read(configDirectory: nil, workDirectory: .temporaryDirectory.appending(path: "limitbell-work"))
                 }
-                async let codex = describe("Codex") {
-                    guard let tool = CodexReader.findTool() else { return nil }
-                    return try await CodexReader.read(tool: tool, home: Account(provider: .codex).folderURL!)
-                }
+                async let codex = describe("Codex") { try await CodexReader.read(home: Account(provider: .codex).folderURL!) }
                 let text = await claude + "\n" + codex
                 try? Data((text + "\n").utf8).write(to: URL(filePath: file))
                 exit(0)

@@ -5,6 +5,8 @@ import Foundation
 struct SettingsState: Codable, Equatable {
     var preferences = Preferences()
     var selectedAccount: UUID?
+    /// Accounts, Tasks or General.
+    var page = 0
     /// The accounts that have numbers.
     var withUsage: Set<UUID> = []
     var problems: [UUID: String] = [:]
@@ -29,10 +31,11 @@ struct TaskProblem: Codable, Equatable {
 /// What the user has done in the settings window. The other values belong to some kinds only.
 struct SettingsChange: Codable {
     enum Kind: String, Codable {
-        case preferences, select, add, remove, setFolder, clearUsage, connect, connectTasks, openAtLogin, requestPermission, previewSound, refresh, quit
+        case preferences, select, page, add, remove, setFolder, clearUsage, connect, connectTasks, openAtLogin, requestPermission, previewSound, refresh, quit
     }
     var kind: Kind
     var account: UUID?
+    var page: Int?
     var isOn = false
     var folder: String?
     var provider: Provider?

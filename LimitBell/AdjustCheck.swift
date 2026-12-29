@@ -24,7 +24,9 @@ extension Snapshots {
             let file = folder.appending(path: "\(picture).png")
             capture(PanelView(store), file)
             let text = InputCheck.readText(in: file)
-            expect(step, text.components(separatedBy: "Adjust").count - 1 == adjust && words.allSatisfy(text.contains) && !text.contains(hidden), "(\(text))")
+            // The button can stand between the two lines of a longer text.
+            let rest = text.replacingOccurrences(of: "Adjust ", with: "")
+            expect(step, text.components(separatedBy: "Adjust").count - 1 == adjust && words.allSatisfy(rest.contains) && !rest.contains(hidden), "(\(text))")
         }
 
         // Both times are set by hand, as an older version saved them. The hand-set 5-hour time has passed.
@@ -41,7 +43,9 @@ extension Snapshots {
         let saved = start(preferences, usage: [id: numbers()])
         expect("real numbers", saved, "adjust-real-numbers", adjust: 0, "24%", "in 2h 10m", not: "set by you")
         expect("the values set by hand are still saved", saved.preferences.accounts[0].manual == preferences.accounts[0].manual)
-        saved.setSampleProblem("Claude Code did not answer.", id)
+        // A long path without spaces must not leave the card.
+        saved.setSampleProblem(ToolTurns.text(.silent(seconds: 30), URL(filePath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"), version: "0.177.4",
+                                              ToolTurns.Provider(name: "Codex", missing: "", instead: "", account: "") { $0 }), id)
         expect("a failed reading", saved, "adjust-failed-reading", adjust: 0, "did not answer", "in 2h 10m", not: "If this stays")
         saved.setSampleUsage(numbers(0, reset: nil), id)
         expect("no period runs", saved, "adjust-no-period", adjust: 0, "Starts with your next message", not: "set by you")

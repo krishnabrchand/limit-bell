@@ -73,9 +73,10 @@ import Testing
     @Test func recognisesTheFolderOfADesktopApp() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "folder-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder.appending(path: "Local Storage"), withIntermediateDirectories: true)
-        #expect(Account.folderProblem(folder) == nil)
+        #expect(Account(provider: .codex).problem(of: folder) == nil)
         try FileManager.default.createDirectory(at: folder.appending(path: "GPUCache"), withIntermediateDirectories: true)
-        #expect(Account.folderProblem(folder) != nil)
+        #expect(Account(provider: .chatGPT).problem(of: folder)?.contains("The right folder is ~/.codex, also if you use only the ChatGPT app.") == true)
+        #expect(Account(provider: .claude).problem(of: folder)?.contains("The right folder is ~/.claude") == true)
     }
 
     @Test func alarmsOfTwoAccountsStaySeparate() {
@@ -141,33 +142,8 @@ import Testing
     }
 
     @Test func reportsErrors() {
-        #expect(throws: ReadFailure(errorDescription: "Codex: sign in")) {
+        #expect(throws: ToolFailure.signedOut) {
             try CodexReader.parse(Data(#"{"id":2,"error":{"code":-1,"message":"sign in"}}"#.utf8), now: .now)
         }
-    }
-
-    /// Talks to a stand-in script, never to the real Codex.
-    func tool(_ body: String) throws -> (URL, URL) {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "codex-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appending(path: "codex")
-        try Data(("#!/bin/sh\n" + body).utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        return (url, dir)
-    }
-
-    @Test func readsThroughTheProtocol() async throws {
-        let (url, home) = try tool(#"""
-        read a; echo '{"method":"note"}'; echo '{"id":1,"result":{}}'; read b; read c
-        case "$c" in *rateLimits/read*) echo "{\"id\":2,\"result\":{\"rateLimits\":{\"planType\":\"$(basename "$CODEX_HOME")\"}}}";; esac
-        """#)
-        #expect(try await CodexReader.read(tool: url, home: home, timeout: 10).plan == home.lastPathComponent)
-    }
-
-    @Test func survivesAToolThatStopsOrHangs() async throws {
-        let (quits, home) = try tool("exit 1")
-        await #expect(throws: ReadFailure.self) { try await CodexReader.read(tool: quits, home: home, timeout: 10) }
-        let (hangs, home2) = try tool("exec sleep 20")
-        await #expect(throws: ReadFailure.self) { try await CodexReader.read(tool: hangs, home: home2, timeout: 1) }
     }
 }

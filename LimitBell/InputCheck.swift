@@ -40,6 +40,7 @@ enum InputCheck {
         }
         func shown() -> String { fields.map { ($0 as! NumberField).text }.joined(separator: ":") }
         expect("opens with 2:14", 134)
+        steps.append("VoiceOver can use the fields \((fields + steppers).allSatisfy { $0.isAccessibilityEnabled() } ? "ok" : "WRONG")")
         steps.append("shows \(shown())")
         window.makeFirstResponder(fields[0]); wait()
         key("3", 20); expect("type 3 h", 194)

@@ -29,25 +29,21 @@ import Testing
     }
 
     @Test func explainsMissingLogin() {
-        #expect(throws: ReadFailure.self) { try ClaudeReader.parse(line(#"{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}"#), now: .now) }
-        #expect(throws: ReadFailure(errorDescription: "Claude Code: Unknown request")) {
+        #expect(throws: ToolFailure.signedOut) { try ClaudeReader.parse(line(#"{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}"#), now: .now) }
+        #expect(throws: ToolFailure.said("answered: Unknown request. LimitBell will try again.")) {
             try ClaudeReader.parse(Data(#"{"type":"control_response","response":{"subtype":"error","request_id":"2","error":"Unknown request"}}"#.utf8), now: .now)
         }
     }
 
     /// Talks to a stand-in script, never to the real Claude Code.
     @Test func selectsTheLoginFolder() async throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "claude-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tool = dir.appending(path: "claude")
-        try Data(#"""
-        #!/bin/sh
+        let home = try StandInHome()
+        try home.add(".local/bin/claude", #"""
         read a; echo '{"type":"system"}'; echo '{"type":"control_response","response":{"request_id":"1","response":{}}}'; read b
         echo "{\"type\":\"control_response\",\"response\":{\"request_id\":\"2\",\"response\":{\"subscription_type\":\"${CLAUDE_CONFIG_DIR-default}\",\"rate_limits\":{\"five_hour\":{\"utilization\":1}}}}}"
-        """#.utf8).write(to: tool)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
-        let work = dir.appending(path: "work")
-        #expect(try await ClaudeReader.read(tool: tool, configDirectory: nil, workDirectory: work, timeout: 10).plan == "default")
-        #expect(try await ClaudeReader.read(tool: tool, configDirectory: dir, workDirectory: work, timeout: 10).plan == dir.path)
+        """#)
+        let dir = home.url, work = dir.appending(path: "work")
+        #expect(try await ClaudeReader.read(places: home.places, configDirectory: nil, workDirectory: work, total: 10).plan == "default")
+        #expect(try await ClaudeReader.read(places: home.places, configDirectory: dir, workDirectory: work, total: 10).plan == dir.path)
     }
 }

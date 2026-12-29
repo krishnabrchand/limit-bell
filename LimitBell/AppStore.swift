@@ -50,7 +50,10 @@ import ServiceManagement
     /// Why macOS does not open LimitBell at login.
     private(set) var loginProblem: String?
     /// The account that the settings window shows.
-    var selectedAccount: UUID?
+    /// Whoever selects an account wants to see its page.
+    var selectedAccount: UUID? { didSet { settingsPage = 0 } }
+    /// The page of the settings that the user has seen last.
+    private(set) var settingsPage = 0
 
     let notifications = NotificationScheduler()
 
@@ -338,20 +341,13 @@ import ServiceManagement
     }
 
     private func read(_ source: Provider.Source, _ account: Account, _ folder: URL) async throws -> UsageSnapshot {
-        if let problem = Account.folderProblem(folder) { throw ReadFailure(errorDescription: problem) }
+        if let problem = account.problem(of: folder) { throw ReadFailure(errorDescription: problem) }
         switch source {
         case .claudeTool:
-            guard let tool = ClaudeReader.findTool() else {
-                throw ReadFailure(errorDescription: "Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.")
-            }
             let isDefault = folder == Account(provider: .claude).folderURL
-            return try await ClaudeReader.read(tool: tool, configDirectory: isDefault ? nil : folder,
-                                               workDirectory: dataDirectory.appending(path: "work"))
+            return try await ClaudeReader.read(configDirectory: isDefault ? nil : folder, workDirectory: dataDirectory.appending(path: "work"))
         case .codexTool:
-            guard let tool = CodexReader.findTool() else {
-                throw ReadFailure(errorDescription: "Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.")
-            }
-            return try await CodexReader.read(tool: tool, home: folder)
+            return try await CodexReader.read(home: folder)
         }
     }
 
@@ -490,7 +486,7 @@ import ServiceManagement
 
     func setConnected(_ connect: Bool, _ account: Account) {
         guard let bridge = bridge(for: account) else { return }
-        problems[account.id] = connect ? account.folderURL.flatMap(Account.folderProblem) : nil
+        problems[account.id] = connect ? account.folderURL.flatMap(account.problem) : nil
         guard problems[account.id] == nil else { return }
         do {
             if connect { try bridge.connect() } else { try bridge.disconnect() }
@@ -594,7 +590,7 @@ import ServiceManagement
 
     var settingsState: SettingsState {
         let login = SMAppService.mainApp.status
-        return SettingsState(preferences: preferences, selectedAccount: selectedAccount, withUsage: Set(usage.keys), problems: problems, bridgeStatus: bridgeStatus,
+        return SettingsState(preferences: preferences, selectedAccount: selectedAccount, page: settingsPage, withUsage: Set(usage.keys), problems: problems, bridgeStatus: bridgeStatus,
                              taskStatus: taskStatus, taskProblem: taskProblem, hasSeenCodexTask: hasSeenCodexTask, opensAtLogin: login == .enabled,
                              loginProblem: loginProblem, dataDirectory: dataDirectory)
     }
@@ -609,6 +605,7 @@ import ServiceManagement
             changed.takeSettings(from: new)
             preferences = changed
         case .select: if selectedAccount != change.account { selectedAccount = change.account }
+        case .page: settingsPage = change.page ?? 0
         case .add: change.provider.map(addAccount)
         case .remove: account.map(removeAccount)
         case .setFolder: if let account { setFolder(change.folder, for: account) }

@@ -132,7 +132,7 @@ struct AccountDetail: View {
             Text(newFolderCommand).font(.callout.monospaced()).textSelection(.enabled)
         }
         if account.provider == .claude { claudeConnection }
-        if let problem = store.problems[account.id] { Text(problem).font(.callout).foregroundStyle(.red) }
+        if let problem = store.problems[account.id] { Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
         Button("Clear saved usage") { store.clearUsage(account) }
         .disabled(!store.hasUsage(account))
         .help("Use this after you sign in with another login in the same folder.")
@@ -177,10 +177,13 @@ struct AccountDetail: View {
         panel.directoryURL = .homeDirectory
         panel.message = "Choose the folder that holds this \(account.provider.title) login."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let problem = Account.folderProblem(url) {
-            let alert = NSAlert()
+        if let problem = account.problem(of: url) {
+            // A folder of this kind can still be there from an earlier version.
+            let isOldBad = account.folderURL.flatMap(account.problem) != nil
+            if isOldBad { store.setFolder(nil, for: account) }
+            let alert = NSAlert(), kept = (isOldBad ? nil : account.folder) ?? account.provider.defaultFolder ?? ""
             alert.messageText = "This folder does not work"
-            alert.informativeText = problem
+            alert.informativeText = "\(problem)\n\nLimitBell keeps \(kept)."
             alert.runModal()
             return
         }
