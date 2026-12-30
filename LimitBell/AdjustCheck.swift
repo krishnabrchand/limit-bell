@@ -45,7 +45,7 @@ extension Snapshots {
         expect("the values set by hand are still saved", saved.preferences.accounts[0].manual == preferences.accounts[0].manual)
         // A long path without spaces must not leave the card.
         saved.setSampleProblem(ToolTurns.text(.silent(seconds: 30), URL(filePath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"), version: "0.177.4",
-                                              ToolTurns.Provider(name: "Codex", missing: "", instead: "", account: "") { $0 }), id)
+                                              ToolTurns.Provider(name: "Codex", missing: "", instead: "", account: "")), id)
         expect("a failed reading", saved, "adjust-failed-reading", adjust: 0, "did not answer", "in 2h 10m", not: "If this stays")
         saved.setSampleUsage(numbers(0, reset: nil), id)
         expect("no period runs", saved, "adjust-no-period", adjust: 0, "Starts with your next message", not: "set by you")

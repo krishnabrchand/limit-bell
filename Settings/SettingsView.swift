@@ -77,6 +77,7 @@ struct AccountDetail: View {
     @Environment(SettingsStore.self) private var store
     @Binding var account: Account
     let onRemove: () -> Void
+    @State private var asksToReplace = false
 
     var body: some View {
         Form {
@@ -126,16 +127,74 @@ struct AccountDetail: View {
                 if account.folder != nil { Button("Default") { store.setFolder(nil, for: account) } }
             }
         }
-        if let other = store.preferences.accountSharingFolder(with: account) {
-            Text("“\(other.title)” already uses this login. To add another one, run this in a terminal and sign in with the other account, then choose the new folder here:")
-                .font(.callout).foregroundStyle(.orange)
-            Text(newFolderCommand).font(.callout.monospaced()).textSelection(.enabled)
-        }
+        signIn
         if account.provider == .claude { claudeConnection }
-        if let problem = store.problems[account.id] { Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
         Button("Clear saved usage") { store.clearUsage(account) }
         .disabled(!store.hasUsage(account))
         .help("Use this after you sign in with another login in the same folder.")
+    }
+
+    @ViewBuilder private var signIn: some View {
+        let state = store.state.signIn.flatMap { $0.account == account.id ? $0 : nil }
+        if let state, state.isWaiting {
+            LabeledContent {
+                HStack {
+                    Button(state.isCopied ? "Link copied" : "Copy link") { store.copyLink() }.disabled(!state.hasLink)
+                    Button("Cancel") { store.cancelSignIn() }
+                }
+                .fixedSize()
+            } label: {
+                Text("Finish the sign-in in your browser")
+                if let note = account.provider.signInNote { Text(note) }
+                if state.hasLink { Text("Does the browser have the wrong account? Copy the link and open it in a private window.") }
+            }
+            if account.provider == .claude { noLimitsButton }
+        } else {
+            let folder = store.preferences.newFolder(for: account) ?? ""
+            if let other = store.preferences.accountSharingFolder(with: account) {
+                Text("“\(other.title)” already uses this login. Sign in with the other account. LimitBell makes the new folder \(folder) for it.")
+                    .font(.callout).foregroundStyle(.orange)
+                signInButton(state, "Sign in…", command: newFolderCommand(folder), note: "Or type this in Terminal, and then choose the new folder above:", isMissing: true) { store.signIn(account) }
+            } else {
+                if let problem = store.problems[account.id], state == nil || store.state.signedOut[account.id] == nil {
+                    Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                }
+                if let command = store.state.signedOut[account.id] {
+                    signInButton(state, "Sign in…", command: state?.command ?? command, note: "Or type this in Terminal:", isMissing: true) { store.signIn(account) }
+                } else if store.hasUsage(account) {
+                    signInButton(state, "Sign in with another account…", command: state?.command, note: "Or type this in Terminal:") { asksToReplace = true }
+                        .confirmationDialog("Sign in with another account?", isPresented: $asksToReplace) {
+                            Button("Sign in") { store.signIn(account, replaces: true) }
+                        } message: { Text(replacement) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func signInButton(_ state: SignInState?, _ title: String, command: String?, note text: String, isMissing: Bool = false, action: @escaping () -> Void) -> some View {
+        if let problem = state?.problem { Text(problem).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+        // Not for "Sign in with another account…": the question behind it has this note, and the plan has limits.
+        if isMissing, let text = account.provider.signInNote { note(text) }
+        HStack {
+            Button(title, action: action).disabled(store.state.signIn?.isWaiting == true)
+            if isMissing, account.provider == .claude { noLimitsButton }
+        }
+        if let command {
+            VStack(alignment: .leading, spacing: 4) {
+                note(text)
+                Text(command).font(.callout.monospaced()).textSelection(.enabled)
+            }
+        }
+    }
+
+    private var noLimitsButton: some View { Button("Plan has no limits") { account.limits = .noLimits } }
+
+    /// What the user has to know before another account takes the place of this one.
+    private var replacement: String {
+        let isClaude = account.provider == .claude, isUsual = account.folderURL == Account(provider: account.provider).folderURL
+        return "The new account replaces the login in \(account.folder ?? account.provider.defaultFolder ?? ""). \(isClaude ? "Claude Code" : "Codex") then uses the new account in Terminal"
+            + (isUsual ? isClaude ? " and in the Code part of the Claude app." : " and in the ChatGPT app." : " with this folder.")
+            + (account.provider.signInNote.map { " " + $0 } ?? "") + " LimitBell clears the saved numbers of the old one.\n\nTo keep both, click Cancel and add a second account."
     }
 
     @ViewBuilder private var claudeConnection: some View {
@@ -162,9 +221,8 @@ struct AccountDetail: View {
         }
     }
 
-    private var newFolderCommand: String {
-        account.provider == .claude ? "CLAUDE_CONFIG_DIR=~/.claude-work claude"
-            : "mkdir -p ~/.codex-work && CODEX_HOME=~/.codex-work codex login"
+    private func newFolderCommand(_ folder: String) -> String {
+        account.provider == .claude ? "CLAUDE_CONFIG_DIR=\(folder) claude auth login" : "mkdir -p \(folder) && CODEX_HOME=\(folder) codex login"
     }
 
     private func note(_ text: String) -> some View { Text(text).font(.callout).foregroundStyle(.secondary) }

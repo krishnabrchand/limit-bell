@@ -349,8 +349,9 @@ enum Snapshots {
         let usageAlarms = usageAlarms(to: folder)
         let adjust = adjust(to: folder)
         let tasks = tasks(to: folder)
+        let signIn = signIn(to: folder)
         let result = """
-        menu bar: \(store.menuBarText ?? "nil")
+        menu bar: \(store.menuBarText ?? "nil"), the bell shows without text \(showsBell(nil) ? "ok" : "WRONG"), with text \(showsBell("26%") ? "ok" : "WRONG")
         rang: \(rang), window: \(window != nil), stopped: \(stopWorks), switched off: \(switchedOff)
         deleting stops the ringing: own alarm \(alarmStops), account \(accountStops), not for another alarm \(otherKeepsRinging)
         \(typing)
@@ -370,6 +371,7 @@ enum Snapshots {
         \(usageAlarms)
         \(adjust)
         \(tasks)
+        \(signIn)
         account removal works: \(removalWorks)
         unreadable settings kept in a file: \(inFile), or else in the defaults: \(inDefaults), new start: \(restarted.preferences.accounts.count == 1), message until OK: \(messageWorks), none on a normal start: \(store.keptSettings == nil)
         notifications authorized: \(store.notifications.isAuthorized), denied: \(store.notifications.isDenied)
@@ -401,6 +403,15 @@ enum Snapshots {
         window.orderOut(nil)
         defer { host.end() }
         return (host.bounds.height, InputCheck.scrollHeight(in: host))
+    }
+
+    /// The bell is the part at the left, also next to a text.
+    private static func showsBell(_ text: String?) -> Bool {
+        MenuBarItem.picture("bell.badge", text).representations.allSatisfy { picture in
+            guard let pixels = picture as? NSBitmapImageRep else { return false }
+            let width = 14 * pixels.pixelsHigh / 18
+            return (0..<width * pixels.pixelsHigh).count { (pixels.colorAt(x: $0 % width, y: $0 / width)?.alphaComponent ?? 0) > 0.5 } > width
+        }
     }
 
     /// The other program draws it, with the state of this store.

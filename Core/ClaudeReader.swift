@@ -43,6 +43,12 @@ nonisolated enum ClaudeReader {
         (try? Date(text, strategy: .iso8601)) ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
 
+    /// If Claude Code notes an account next to its settings. For the usual login that is in the home folder. The login itself is in the keychain.
+    /// A free account leaves this note too, although it cannot use Claude Code. LimitBell only looks for the name of the field.
+    static func notesAccount(in folder: URL) -> Bool {
+        (try? Data(contentsOf: folder.appending(path: ".claude.json"), options: .mappedIfSafe))?.range(of: Data("\"oauthAccount\"".utf8)) != nil
+    }
+
     /// `configDirectory` is nil for the default login. Naming the default folder would select another login.
     static func read(places: ToolPlaces = ToolPlaces(), configDirectory: URL?, workDirectory: URL, total: TimeInterval = 30, turns: ToolTurns = .shared) async throws -> UsageSnapshot {
         try await ToolProcess.inBackground {
@@ -51,18 +57,14 @@ nonisolated enum ClaudeReader {
             }
             // An empty folder of our own, so that no project settings apply.
             try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
-            let provider = ToolTurns.Provider(name: "Claude Code", missing: "Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.",
-                                              instead: "install Claude Code with its own installer", account: "Claude plan") { tool in
-                (configDirectory.map { "CLAUDE_CONFIG_DIR=\(ToolTurns.word($0.path)) " } ?? "") + tool
-            }
-            return try turns.ask(places.claude, places, folder: configDirectory?.path ?? "", provider: provider, total: total) {
+            return try turns.ask(places.claude, places, folder: configDirectory?.path ?? "", provider: .claude(configDirectory, home: places.home), total: total) {
                 try read($0, places, configDirectory, workDirectory, timeout: $1)
             }
         }
     }
 
     private static func read(_ tool: URL, _ places: ToolPlaces, _ configDirectory: URL?, _ workDirectory: URL, timeout: TimeInterval) throws -> UsageSnapshot {
-        let process = try ToolProcess(tool: tool, arguments: arguments, environment: ["CLAUDE_CONFIG_DIR": configDirectory?.path, "DISABLE_AUTOUPDATER": "1"],
+        let process = try ToolProcess(tool: tool, arguments: arguments, environment: ToolTurns.Provider.claude(configDirectory).environment,
                                       directory: workDirectory, timeout: timeout, places: places)
         defer { process.finish() }
         var buffer = Data()

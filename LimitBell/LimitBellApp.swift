@@ -26,6 +26,8 @@ import AppKit
         menuBarItem = MenuBarItem(store) { [settings] in settings.open() }
     }
 
+    func applicationWillTerminate(_ notification: Notification) { store.endSignIn() }
+
     /// The user has opened LimitBell again in the Finder.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { false }
 }

@@ -31,6 +31,11 @@ struct StandInHome {
     func problem(home: URL? = nil, total: TimeInterval = 12, turns: ToolTurns = ToolTurns()) async -> String {
         do { return "no problem: \(try await read(home: home, total: total, turns: turns))" } catch { return error.localizedDescription }
     }
+
+    /// The command for Terminal, if nobody is signed in.
+    func command(home: URL? = nil) async -> String? {
+        do { _ = try await read(home: home); return nil } catch { return (error as? ReadFailure).flatMap { $0.isSignedOut ? $0.command : nil } }
+    }
 }
 
 @MainActor struct ToolTests {
@@ -97,7 +102,7 @@ struct StandInHome {
         (text, path) = try await problem("exit 3")
         #expect(text == "Codex (\(path)) stopped: no reason given (code 3). Update Codex, or install it again.")
         (text, path) = try await problem(Self.signedOut)
-        #expect(text == "Codex 9.8.7 is not signed in with a ChatGPT account. Open Terminal, type this command and sign in: \(path) login")
+        #expect(text == "Codex 9.8.7 is not signed in with a ChatGPT account.")
         (text, path) = try await problem("exit", first: "#!/nowhere/bin/node")
         #expect(text == "Codex (\(path)) needs Node.js, and LimitBell did not find it. Install Node.js, or install the ChatGPT app, which has Codex inside.")
         #expect(await (try StandInHome()).problem().hasPrefix("Codex was not found on this Mac."))
@@ -107,7 +112,12 @@ struct StandInHome {
         let home = try StandInHome(), path = try home.add("system/codex", Self.signedOut)
         let second = home.url.appending(path: "my work")
         try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
-        #expect(await home.problem(home: second).hasSuffix("sign in: CODEX_HOME='\(second.path)' \(path) login"))
+        #expect(await home.command(home: second) == "CODEX_HOME='\(second.path)' \(path) login")
+        #expect(await home.command() == "\(path) login")
+        // Nobody has used Codex on this Mac yet.
+        try FileManager.default.removeItem(at: home.codexHome)
+        #expect(await home.command() == "\(path) login")
+        #expect(await home.problem(home: home.url.appending(path: "gone")).hasSuffix("does not exist."))
         #expect(ToolTurns.word(NSHomeDirectory() + "/.codex-work") == "~/.codex-work")
     }
 

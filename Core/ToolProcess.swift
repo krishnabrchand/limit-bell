@@ -1,6 +1,12 @@
 import Foundation
 
-nonisolated struct ReadFailure: LocalizedError, Equatable { var errorDescription: String? }
+nonisolated struct ReadFailure: LocalizedError, Equatable {
+    var errorDescription: String?
+    /// The tool works, but nobody is signed in with this folder.
+    var isSignedOut = false
+    /// What to type in Terminal to sign in.
+    var command: String?
+}
 
 /// Why a tool did not give the limits. A later case tells the user more: if the tool answers, it works.
 nonisolated enum ToolFailure: Error, Equatable {

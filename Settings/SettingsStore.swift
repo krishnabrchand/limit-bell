@@ -63,6 +63,10 @@ import Observation
     func removeAccount(_ account: Account) { tell(SettingsChange(kind: .remove, account: account.id)) }
     func setFolder(_ folder: String?, for account: Account) { tell(SettingsChange(kind: .setFolder, account: account.id, folder: folder)) }
     func clearUsage(_ account: Account) { tell(SettingsChange(kind: .clearUsage, account: account.id)) }
+    /// `replaces`: the user knows that the account in this folder goes.
+    func signIn(_ account: Account, replaces: Bool = false) { tell(SettingsChange(kind: .signIn, account: account.id, isOn: replaces)) }
+    func cancelSignIn() { tell(SettingsChange(kind: .cancelSignIn)) }
+    func copyLink() { tell(SettingsChange(kind: .copyLink)) }
     func setConnected(_ connect: Bool, _ account: Account) { tell(SettingsChange(kind: .connect, account: account.id, isOn: connect)) }
     func setTasksConnected(_ connect: Bool, _ hooks: TaskHooks) { tell(SettingsChange(kind: .connectTasks, isOn: connect, hooks: hooks)) }
     func openAtLogin(_ on: Bool) { tell(SettingsChange(kind: .openAtLogin, isOn: on)) }

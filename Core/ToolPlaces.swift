@@ -6,6 +6,8 @@ nonisolated struct ToolPlaces {
     var system = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
     var apps = ["/Applications", "~/Applications"]
 
+    var usualCodexHome: String { home + "/.codex" }
+
     /// `*` stands for all versions, the newest first.
     private static let personal = [
         "~/.npm-global/bin", "~/.bun/bin", "~/.volta/bin", "~/Library/pnpm/bin", "~/Library/pnpm", "~/.yarn/bin", "~/n/bin",

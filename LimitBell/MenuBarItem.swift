@@ -47,10 +47,11 @@ final class MenuBarItem: NSObject, NSWindowDelegate {
         let start = sign.size.width + (text == nil ? 0 : 5)
         let size = NSSize(width: (start + (text == nil ? 0 : title.size().width)).rounded(.up), height: max(sign.size.height.rounded(.up), 18))
         let image = NSImage(size: size)
+        // In color, although only the shape counts: macOS does not draw symbols into a gray picture.
         // One for each kind of screen. macOS keeps many copies of a picture that it has to draw itself.
         for scale in [1, 2] {
-            guard let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale, bitsPerSample: 8, samplesPerPixel: 2,
-                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceWhite, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
+            guard let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { continue }
             pixels.size = size
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pixels)

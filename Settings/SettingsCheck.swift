@@ -22,6 +22,7 @@ enum SettingsCheck {
         switch page {
         case "accounts": draw(AccountsView())
         // All of it, because the user can scroll and a picture cannot.
+        case "accounts-all": draw(AccountsView(), height: 900)
         case "tasks": draw(TasksView(), height: 900)
         case "general": draw(GeneralView())
         default:

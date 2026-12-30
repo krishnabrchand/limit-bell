@@ -5,7 +5,7 @@ nonisolated final class ToolTurns: @unchecked Sendable {
     static let shared = ToolTurns()
 
     /// What the user reads about a tool.
-    struct Provider {
+    struct Provider: Sendable {
         /// "Codex" or "Claude Code".
         var name: String
         /// The message if there is no tool.
@@ -14,8 +14,35 @@ nonisolated final class ToolTurns: @unchecked Sendable {
         var instead: String
         /// The kind of account.
         var account: String
-        /// What to type to sign in, for the path of a tool.
-        var signIn: (String) -> String
+        /// What else can be wrong if nobody is signed in, with a space before it. Only looked up for that message.
+        var hint: @Sendable () -> String = { "" }
+        /// Chooses the login folder. Nil removes a variable.
+        var environment: [String: String?] = [:]
+        /// The command that signs in.
+        var arguments: [String] = []
+        /// The same choice of the folder for Terminal, with a space at the end. Empty for the usual folder.
+        var prefix = ""
+
+        /// What to type in Terminal to sign in. An old tool does not know the command, but it asks for the sign-in when it starts.
+        func command(_ tool: URL, isOld: Bool = false) -> String { prefix + ([ToolTurns.word(tool.path)] + (isOld ? [] : arguments)).joined(separator: " ") }
+
+        /// `configDirectory` is nil for the usual login. Naming the usual folder would select another login.
+        static func claude(_ configDirectory: URL?, home: String = NSHomeDirectory()) -> Provider {
+            Provider(name: "Claude Code", missing: "Claude Code was not found on this Mac. Install it and sign in, or set the times yourself.",
+                     instead: "install Claude Code with its own installer", account: "Claude plan", hint: {
+                         ClaudeReader.notesAccount(in: configDirectory ?? URL(filePath: home))
+                             ? " The account from the last sign-in probably has no paid plan. If it has one, its login may have expired. Then sign in again."
+                             : " The Claude app has its own sign-in, which does not count here."
+                     },
+                     environment: ["CLAUDE_CONFIG_DIR": configDirectory?.path, "DISABLE_AUTOUPDATER": "1"], arguments: ["auth", "login"],
+                     prefix: configDirectory.map { "CLAUDE_CONFIG_DIR=\(ToolTurns.word($0.path)) " } ?? "")
+        }
+
+        static func codex(_ home: URL, _ places: ToolPlaces) -> Provider {
+            Provider(name: "Codex", missing: "Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.",
+                     instead: "install the ChatGPT app, which has Codex inside", account: "ChatGPT account",
+                     environment: ["CODEX_HOME": home.path], arguments: ["login"], prefix: home.path == places.usualCodexHome ? "" : "CODEX_HOME=\(ToolTurns.word(home.path)) ")
+        }
     }
 
     /// An update of the tool gives another key.
@@ -27,7 +54,7 @@ nonisolated final class ToolTurns: @unchecked Sendable {
     private var versions: [Key: String] = [:]
 
     /// `folder` is the login folder, because a tool can work with one and not with another. `total` is the longest time for all tools together.
-    func ask(_ tools: [URL], _ places: ToolPlaces, folder: String, provider: Provider, total: TimeInterval, read: (URL, TimeInterval) throws -> UsageSnapshot) throws -> UsageSnapshot {
+    func ask<Answer>(_ tools: [URL], _ places: ToolPlaces, folder: String, provider: Provider, total: TimeInterval, read: (URL, TimeInterval) throws -> Answer) throws -> Answer {
         let end = ProcessInfo.processInfo.systemUptime + total
         let known = tools.map { tool in
             let key = key(tool, folder)
@@ -54,7 +81,9 @@ nonisolated final class ToolTurns: @unchecked Sendable {
         }
         guard let clearest else { throw ReadFailure(errorDescription: provider.missing) }
         let version = clearest.failure == .needsNode ? nil : version(clearest.tool, clearest.key, places)
-        throw ReadFailure(errorDescription: Self.text(clearest.failure, clearest.tool, version: version, provider))
+        let isSignedOut = clearest.failure == .signedOut, isOld = clearest.failure == .tooOld
+        throw ReadFailure(errorDescription: Self.text(clearest.failure, clearest.tool, version: version, provider), isSignedOut: isSignedOut,
+                          command: isSignedOut || isOld ? provider.command(clearest.tool, isOld: isOld) : nil)
     }
 
     private static func order(_ note: Note?) -> Int {
@@ -94,7 +123,7 @@ nonisolated final class ToolTurns: @unchecked Sendable {
         case .needsNode: "\(who) needs Node.js, and LimitBell did not find it. Install Node.js, or \(provider.instead)."
         case .tooOld: "\(who) is too old for LimitBell. Update \(name)."
         case .said(let words): "\(who) \(words)"
-        case .signedOut: "\(full) is not signed in with a \(provider.account). Open Terminal, type this command and sign in: \(provider.signIn(word(tool.path)))"
+        case .signedOut: "\(full) is not signed in with a \(provider.account).\(provider.hint())"
         }
     }
 

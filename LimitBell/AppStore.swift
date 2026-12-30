@@ -45,6 +45,10 @@ import ServiceManagement
     private(set) var finishedTasks: [FinishedTask] { didSet { if finishedTasks != oldValue { save(finishedTasks, key: "finishedTasks") } } }
     /// The last problem of each account's source, in words for the user.
     private(set) var problems: [UUID: String] = [:]
+    /// The accounts that nobody is signed in to, with the command for Terminal. Each has a problem too.
+    private(set) var signedOut: [UUID: String] = [:]
+    /// The one that waits for the browser now, or the last one if it failed.
+    private(set) var signIn: SignInState?
     /// The copy of settings that could not be read, until the user has seen the message about it. Empty when it is not in a file.
     private(set) var keptSettings: String?
     /// Why macOS does not open LimitBell at login.
@@ -74,6 +78,18 @@ import ServiceManagement
     @ObservationIgnored private var schedules: [URL: ToolSchedule] = [:]
     /// Off while drawing snapshots, so that only sample data is used.
     @ObservationIgnored var areToolsEnabled = true
+    private struct SignInRun {
+        var account: UUID, folder: URL
+        /// LimitBell has made the folder for this sign-in. It goes again if nobody signs in.
+        var isNew: Bool
+        /// Another account takes the place of the one in this folder.
+        var replaces: Bool
+        var run: SignIn
+    }
+    @ObservationIgnored private var signInRun: SignInRun?
+    /// Where the tools are. The checks use stand-ins.
+    @ObservationIgnored var signInSetup = SignIn.Setup()
+    @ObservationIgnored var pasteboard = NSPasteboard.general
     @ObservationIgnored private let clock = Clock()
     @ObservationIgnored private let files = FileWatch()
     @ObservationIgnored private var isRefreshing = false
@@ -172,8 +188,9 @@ import ServiceManagement
     /// Restores the Claude Code settings of the account, then forgets everything about it.
     func removeAccount(_ account: Account) {
         guard disconnectIfNeeded(account) else { return }
+        forgetSignIn(account)
         clearUsage(account)
-        problems[account.id] = nil
+        setProblem(nil, account.id)
         bridgeStatus[account.id] = nil
         preferences.accounts.removeAll { $0.id == account.id }
         if selectedAccount == account.id { selectedAccount = preferences.accounts.first?.id }
@@ -183,16 +200,125 @@ import ServiceManagement
     /// Another folder is another login, so the old numbers go.
     func setFolder(_ folder: String?, for account: Account) {
         guard folder != account.folder, disconnectIfNeeded(account) else { return }
+        forgetSignIn(account)
         clearUsage(account)
-        problems[account.id] = nil
+        setProblem(nil, account.id)
         change(account) { $0.folder = folder }
         disconnectUnusedTasks()
         refresh()
     }
 
     private func disconnectIfNeeded(_ account: Account) -> Bool {
+        // Accounts in the usual folder share one connection, and the other one still needs it.
+        if account.folder == nil, preferences.accounts.contains(where: { $0.id != account.id && $0.provider == account.provider && $0.folder == nil }) { return true }
         if bridgeStatus[account.id] == .connected { setConnected(false, account) }
         return bridgeStatus[account.id] != .connected
+    }
+
+    private func setProblem(_ text: String?, _ id: UUID, signIn command: String? = nil) { (problems[id], signedOut[id]) = (text, command) }
+
+    // MARK: Sign-in
+
+    /// Runs the sign-in of the provider's tool for the folder of this account. If another account already uses it, LimitBell makes a new folder.
+    /// `replaces`: the user knows that another account can take the place of the one in this folder.
+    func signIn(_ account: Account, replaces: Bool = false) {
+        guard signInRun == nil, let source = account.provider.source, var folder = account.folderURL else { return }
+        let isShared = preferences.accountSharingFolder(with: account) != nil, isSignedOut = signedOut[account.id] != nil
+        guard isShared || isSignedOut || replaces else { return }
+        do {
+            if isShared {
+                guard let free = preferences.newFolder(for: account) else { return }
+                folder = URL(filePath: (free as NSString).expandingTildeInPath).standardizedFileURL
+                // Fails if the folder is there after all, so this is really a new one.
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            } else {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+        } catch { return signIn = SignInState(account: account.id, problem: error.localizedDescription) }
+        signIn = SignInState(account: account.id)
+        let run = SignIn(source, folder: folder, dataDirectory: dataDirectory, setup: signInSetup) { [weak self] in
+            self?.signIn?.hasLink = true
+        } onEnd: { [weak self] in
+            self?.signInEnded($0)
+        }
+        signInRun = SignInRun(account: account.id, folder: folder, isNew: isShared, replaces: !isSignedOut, run: run)
+    }
+
+    private func signInEnded(_ end: SignIn.End) {
+        guard let run = signInRun else { return }
+        let hasWorked = leaveSignIn(end == .done)
+        if !hasWorked, case .failed(let problem, let command) = end {
+            signIn = SignInState(account: run.account, problem: problem, command: command)
+        } else {
+            signIn = nil
+        }
+        askAgain(run.folder)
+    }
+
+    /// Keeps a login that has worked, also if the user was faster than the tool. True if there is one.
+    @discardableResult private func leaveSignIn(_ hasWorked: Bool) -> Bool {
+        guard let run = signInRun else { return false }
+        signInRun = nil
+        // If in doubt, the folder stays: one too many is better than a lost login.
+        guard hasWorked || run.isNew && SignIn.hasLogin(in: run.folder) else {
+            if run.isNew { try? FileManager.default.removeItem(at: run.folder) }
+            return false
+        }
+        // LimitBell can be quitting, so this only saves.
+        isRefreshing = true
+        defer { isRefreshing = false }
+        for account in preferences.accounts where run.isNew ? account.id == run.account : account.folderURL == run.folder {
+            if run.isNew { _ = disconnectIfNeeded(account) }
+            // The next numbers belong to another account.
+            if run.isNew || run.replaces { clearUsage(account) }
+            setProblem(nil, account.id)
+            if run.isNew { change(account) { $0.folder = (run.folder.path as NSString).abbreviatingWithTildeInPath } }
+        }
+        if run.isNew { disconnectUnusedTasks() }
+        return true
+    }
+
+    /// The login can be another one than before, also after a sign-in that failed.
+    private func askAgain(_ folder: URL) {
+        schedules[folder]?.startAgain()
+        refresh()
+    }
+
+    func cancelSignIn() {
+        guard let run = signInRun else { return }
+        endSignIn()
+        signIn = nil
+        askAgain(run.folder)
+    }
+
+    /// For a plan without limits, such as a free one. Nobody has to sign in for it.
+    func setNoLimits(_ account: Account) {
+        if signIn?.account == account.id {
+            endSignIn()
+            signIn = nil
+        }
+        change(account) { $0.limits = .noLimits }
+    }
+
+    /// When LimitBell quits. No program stays behind, and no new folder without a login.
+    func endSignIn() {
+        if let run = signInRun { leaveSignIn(run.run.stop()) }
+    }
+
+    /// For another browser or a private window.
+    func copySignInLink() {
+        guard let link = signInRun?.run.link else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(link.absoluteString, forType: .string)
+        // Apps that keep a history of the clipboard leave it out.
+        pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        signIn?.isCopied = true
+    }
+
+    private func forgetSignIn(_ account: Account) {
+        guard signIn?.account == account.id else { return }
+        cancelSignIn()
+        signIn = nil
     }
 
     // MARK: Limits
@@ -325,15 +451,19 @@ import ServiceManagement
         schedules[folder, default: ToolSchedule()].begin(now)
         Task {
             var answer: UsageSnapshot?
-            var problem: String?
-            do { answer = try await read(source, account, folder) } catch { problem = error.localizedDescription }
+            var problem: String?, command: String?
+            do { answer = try await read(source, account, folder) } catch {
+                problem = error.localizedDescription
+                if let failure = error as? ReadFailure, failure.isSignedOut { command = failure.command }
+            }
             guard schedules[folder, default: ToolSchedule()].end(now, now: .now, failed: answer == nil) else { return refresh() }
             for account in preferences.accounts where account.activeSource == source && account.folderURL == folder {
                 if let answer {
-                    problems[account.id] = nil
+                    setProblem(nil, account.id)
+                    if signIn?.account == account.id, signIn?.isWaiting == false { signIn = nil }
                     setUsage(answer, account.id, report: answer)
                 } else if schedules[folder]?.showsProblem(hasNumbers: usage[account.id] != nil) == true {
-                    problems[account.id] = problem
+                    setProblem(problem, account.id, signIn: command)
                 }
             }
             refresh()
@@ -345,9 +475,9 @@ import ServiceManagement
         switch source {
         case .claudeTool:
             let isDefault = folder == Account(provider: .claude).folderURL
-            return try await ClaudeReader.read(configDirectory: isDefault ? nil : folder, workDirectory: dataDirectory.appending(path: "work"))
+            return try await ClaudeReader.read(places: signInSetup.places, configDirectory: isDefault ? nil : folder, workDirectory: dataDirectory.appending(path: "work"))
         case .codexTool:
-            return try await CodexReader.read(home: folder)
+            return try await CodexReader.read(places: signInSetup.places, home: folder)
         }
     }
 
@@ -374,7 +504,7 @@ import ServiceManagement
 
     #if DEBUG
     func setSampleUsage(_ new: UsageSnapshot, _ id: UUID) { setUsage(new, id, report: new) }
-    func setSampleProblem(_ problem: String, _ id: UUID) { problems[id] = problem }
+    func setSampleProblem(_ problem: String, _ id: UUID, signIn command: String? = nil) { setProblem(problem, id, signIn: command) }
     #endif
 
     private func replan(now: Date) {
@@ -486,12 +616,12 @@ import ServiceManagement
 
     func setConnected(_ connect: Bool, _ account: Account) {
         guard let bridge = bridge(for: account) else { return }
-        problems[account.id] = connect ? account.folderURL.flatMap(account.problem) : nil
+        setProblem(connect ? account.folderURL.flatMap(account.problem) : nil, account.id)
         guard problems[account.id] == nil else { return }
         do {
             if connect { try bridge.connect() } else { try bridge.disconnect() }
         } catch {
-            problems[account.id] = error.localizedDescription
+            setProblem(error.localizedDescription, account.id)
         }
         refreshBridgeStatus()
     }
@@ -589,7 +719,7 @@ import ServiceManagement
 
     var settingsState: SettingsState {
         let login = SMAppService.mainApp.status
-        return SettingsState(preferences: preferences, selectedAccount: selectedAccount, page: settingsPage, withUsage: Set(usage.keys), problems: problems, bridgeStatus: bridgeStatus,
+        return SettingsState(preferences: preferences, selectedAccount: selectedAccount, page: settingsPage, withUsage: Set(usage.keys), problems: problems, signedOut: signedOut, signIn: signIn, bridgeStatus: bridgeStatus,
                              taskStatus: taskStatus, taskProblem: taskProblem, hasSeenCodexTask: hasSeenCodexTask, opensAtLogin: login == .enabled,
                              loginProblem: loginProblem, dataDirectory: dataDirectory)
     }
@@ -600,6 +730,9 @@ import ServiceManagement
         switch change.kind {
         case .preferences:
             guard let new = change.preferences else { return }
+            // The same as the button on the card. First, because the end of a sign-in can change the folder.
+            if let account = preferences.accounts.first(where: { $0.id == signIn?.account }),
+               new.accounts.contains(where: { $0.id == account.id && $0.limits == .noLimits }) { setNoLimits(account) }
             var changed = preferences
             changed.takeSettings(from: new)
             preferences = changed
@@ -611,6 +744,9 @@ import ServiceManagement
         case .clearUsage:
             account.map(clearUsage)
             refresh()
+        case .signIn: if let account { signIn(account, replaces: change.isOn) }
+        case .cancelSignIn: cancelSignIn()
+        case .copyLink: copySignInLink()
         case .connect: if let account { setConnected(change.isOn, account) }
         case .connectTasks: if let hooks = change.hooks { setTasksConnected(change.isOn, hooks) }
         case .openAtLogin: openAtLogin(change.isOn)

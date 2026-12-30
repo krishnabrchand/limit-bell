@@ -36,17 +36,15 @@ nonisolated enum CodexReader {
 
     static func read(places: ToolPlaces = ToolPlaces(), home: URL, total: TimeInterval = 30, turns: ToolTurns = .shared) async throws -> UsageSnapshot {
         try await ToolProcess.inBackground {
-            guard FileManager.default.fileExists(atPath: home.path) else {
+            let exists = FileManager.default.fileExists(atPath: home.path)
+            // Without the usual folder, nobody has signed in on this Mac yet.
+            guard exists || home.path == places.usualCodexHome else {
                 throw ReadFailure(errorDescription: "The folder \(home.path) does not exist.")
             }
-            return try turns.ask(places.codex, places, folder: home.path, provider: provider(home, places), total: total) { try read($0, places, home, timeout: $1) }
-        }
-    }
-
-    private static func provider(_ home: URL, _ places: ToolPlaces) -> ToolTurns.Provider {
-        ToolTurns.Provider(name: "Codex", missing: "Codex was not found on this Mac. Install Codex or the ChatGPT app, or set the times yourself.",
-                           instead: "install the ChatGPT app, which has Codex inside", account: "ChatGPT account") {
-            (home.path == places.home + "/.codex" ? "" : "CODEX_HOME=\(ToolTurns.word(home.path)) ") + "\($0) login"
+            return try turns.ask(places.codex, places, folder: home.path, provider: .codex(home, places), total: total) {
+                guard exists else { throw ToolFailure.signedOut }
+                return try read($0, places, home, timeout: $1)
+            }
         }
     }
 

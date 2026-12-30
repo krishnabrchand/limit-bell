@@ -247,21 +247,46 @@ extension Provider {
 
     /// Tells what is missing while an account has no numbers yet, or why its source failed.
     @Elements private func sourceHint(_ account: Account, _ now: Date) -> [Element] {
+        let signIn = store.signIn.flatMap { $0.account == account.id ? $0 : nil }
         if account.limits == .noLimits {
             text("No limits on this plan.", .callout, Ink.secondary)
+        } else if let signIn, signIn.isWaiting {
+            column(8, Box(fills: true)) {
+                text("Finish the sign-in in your browser.", .callout)
+                if let note = account.provider.signInNote { text(note, .callout, Ink.secondary) }
+                if signIn.hasLink { text("Does the browser have the wrong account? Copy the link and open it in a private window.", .callout, Ink.secondary) }
+                row {
+                    button(signIn.isCopied ? "Link copied" : "Copy link", small: true, enabled: signIn.hasLink) { [store] in store.copySignInLink() }
+                    button("Cancel", small: true) { [store] in store.cancelSignIn() }
+                    if account.provider == .claude { noLimitsButton(account) }
+                }
+            }
         } else if let owner = store.preferences.accountSharingFolder(with: account) {
             column(8, Box(fills: true)) {
                 text("This account has no login of its own yet. It would only repeat the numbers of “\(owner.title)”.", .callout, Ink.secondary)
+                if let folder = store.preferences.newFolder(for: account) {
+                    text("Sign in with the other account. LimitBell makes the new folder \(folder) for it.", .callout, Ink.secondary)
+                }
+                if let note = account.provider.signInNote { text(note, .callout, Ink.secondary) }
+                // The command for Terminal needs a second step there: to choose the new folder.
+                if let problem = signIn?.problem { text(problem + " You can also do it in Terminal. Settings > Accounts shows how.", .callout, Ink.orange) }
                 row {
-                    button("Set up login…", small: true) { [self] in
-                        store.selectedAccount = account.id
-                        showSettings()
-                    }
-                    button("Plan has no limits", small: true) { [store] in store.change(account) { $0.limits = .noLimits } }
+                    signInButton(account)
+                    noLimitsButton(account)
                 }
             }
         } else if account.activeSource != nil, let problem = store.problems[account.id] {
-            text(problem, .callout, Ink.orange)
+            if store.signedOut[account.id] != nil {
+                // Why the sign-in failed tells more than that it is missing.
+                if let signIn { signInProblem(signIn) } else { text(problem, .callout, Ink.orange) }
+                if let note = account.provider.signInNote { text(note, .callout, Ink.secondary) }
+                row {
+                    signInButton(account)
+                    if account.provider == .claude { noLimitsButton(account) }
+                }
+            } else {
+                text(problem, .callout, Ink.orange)
+            }
             // A limit that had numbers before has no "Adjust".
             if store.usage[account.id]?.isOlderThanADay(now) == true {
                 text("If this stays, you can set the times yourself. First turn off “Read usage automatically” in Settings > Accounts.", .callout, Ink.secondary)
@@ -271,6 +296,18 @@ extension Provider {
         } else if store.kinds(account).isEmpty {
             text("This plan reports no limits.", .callout, Ink.secondary)
         }
+    }
+
+    private func signInButton(_ account: Account) -> Element {
+        button("Sign in…", small: true, enabled: store.signIn?.isWaiting != true) { [store] in store.signIn(account) }
+    }
+
+    private func noLimitsButton(_ account: Account) -> Element {
+        button("Plan has no limits", small: true) { [store] in store.setNoLimits(account) }
+    }
+
+    private func signInProblem(_ signIn: SignInState) -> Element {
+        text((signIn.problem ?? "") + (signIn.command.map { " You can also open Terminal, type this command and sign in: \($0)" } ?? ""), .callout, Ink.orange)
     }
 
     // MARK: One limit

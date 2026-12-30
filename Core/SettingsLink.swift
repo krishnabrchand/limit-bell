@@ -10,6 +10,9 @@ struct SettingsState: Codable, Equatable {
     /// The accounts that have numbers.
     var withUsage: Set<UUID> = []
     var problems: [UUID: String] = [:]
+    /// The accounts that nobody is signed in to, with the command for Terminal.
+    var signedOut: [UUID: String] = [:]
+    var signIn: SignInState?
     var bridgeStatus: [UUID: ToolSettingsFile.Connection] = [:]
     var taskStatus: [TaskHooks: ToolSettingsFile.Connection] = [:]
     var taskProblem: TaskProblem?
@@ -31,7 +34,7 @@ struct TaskProblem: Codable, Equatable {
 /// What the user has done in the settings window. The other values belong to some kinds only.
 struct SettingsChange: Codable {
     enum Kind: String, Codable {
-        case preferences, select, page, add, remove, setFolder, clearUsage, connect, connectTasks, openAtLogin, requestPermission, previewSound, refresh, quit
+        case preferences, select, page, add, remove, setFolder, clearUsage, connect, connectTasks, signIn, cancelSignIn, copyLink, openAtLogin, requestPermission, previewSound, refresh, quit
     }
     var kind: Kind
     var account: UUID?
